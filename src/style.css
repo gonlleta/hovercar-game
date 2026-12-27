@@ -1,0 +1,6 @@
+html,body{margin:0;height:100%;overflow:hidden;background:#05060f;font-family:Inter,"Helvetica Neue",Arial,sans-serif}
+#game{display:block;width:100%;height:100%}
+#hud{position:fixed;left:28px;bottom:24px;color:#fff;display:flex;align-items:baseline;gap:8px;text-shadow:0 0 12px rgba(0,0,0,.6)}
+#speed{font-size:56px;font-weight:300;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+#hud small{font-size:18px;font-weight:300;opacity:.8}
+#help{position:fixed;right:20px;bottom:20px;color:#fff;opacity:.45;font-size:13px}

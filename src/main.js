@@ -1,0 +1,54 @@
+import * as THREE from 'three';
+import { createScene } from './scene.js';
+import { Car } from './car.js';
+import { Road } from './road.js';
+import { City } from './city.js';
+import { Traffic } from './traffic.js';
+import { createPost } from './postprocessing.js';
+import { Input } from './input.js';
+import { Hud } from './hud.js';
+
+const MIN = 80, MAX = 220;
+const { renderer, scene, camera, updateCamera, resize } = createScene();
+renderer.info.autoReset = false;
+const car = new Car(scene), road = new Road(scene), city = new City(scene), traffic = new Traffic(scene);
+const post = createPost(renderer, scene, camera);
+const input = new Input(), hud = new Hud();
+addEventListener('resize', () => { resize(); post.resize(); });
+
+let speed = 120, shake = 0, frames = 0, lastLog = performance.now();
+const dbg = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { style: 'position:fixed;top:8px;left:8px;margin:0;color:#8f8;font:12px monospace' }) : null;
+if (dbg) document.body.appendChild(dbg);
+const stats = { fps: 0, sceneCalls: 0, totalCalls: 0, triangles: 0 };
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (input.up) speed += 50 * dt;
+  if (input.down) speed -= 90 * dt;
+  speed = THREE.MathUtils.clamp(speed, MIN, MAX);
+  const d = input.consumeLane(); if (d) car.changeLane(d);
+  car.update(dt, input.up ? 1 : 0, input.down);
+  city.advance(speed / 3.6 * dt);
+  road.update(city.scroll);
+  if (traffic.update(dt, speed, car)) { speed = Math.max(MIN, speed * 0.6); shake = 0.4; }
+  shake = Math.max(0, shake - dt);
+  updateCamera(car, (speed - MIN) / (MAX - MIN), dt);
+  if (shake) camera.position.add(new THREE.Vector3((Math.random() - .5) * shake, (Math.random() - .5) * shake, 0));
+  hud.setSpeed(speed);
+
+  frames++;
+  const now = performance.now();
+  if (now - lastLog > 3000) { // medición: draw calls de la escena sola y totales con post-procesado
+    renderer.info.reset(); renderer.render(scene, camera);
+    stats.sceneCalls = renderer.info.render.calls; stats.triangles = renderer.info.render.triangles;
+    stats.fps = Math.round(frames * 1000 / (now - lastLog));
+    renderer.info.reset(); post.composer.render();
+    stats.totalCalls = renderer.info.render.calls;
+    console.info(`[perf] fps=${stats.fps} sceneDrawCalls=${stats.sceneCalls} totalDrawCalls(con post)=${stats.totalCalls} triangles=${stats.triangles}`);
+    if (dbg) dbg.textContent = `fps ${stats.fps}\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}`;
+    frames = 0; lastLog = now;
+  } else post.composer.render();
+  requestAnimationFrame(frame);
+}
+frame();
+window.__game = { get speed() { return speed; }, car, stats, info: renderer.info };
