@@ -36,13 +36,14 @@ void main() {
   float fog = exp( -pow( uFog * vDist, 2.0 ) );
   float nearFade = smoothstep( 1.5, 9.0, vDist );
   float ground = smoothstep( 0.0, 1.6, vWy ); // se apaga al acercarse al asfalto: sin corte duro donde el cono lo atraviesa
+  edge = smoothstep( 0.0, 0.7, edge ); // borde radial suave, sin aristas duras
   float a = edge * axial * fog * nearFade * ground * uIntensity * uGain;
   gl_FragColor = vec4( vCol, a ); // AdditiveBlending: dst += rgb * a
 }`;
 
 export const beamGeometry = new THREE.ConeGeometry(1, 1, 24, 1, true); // vértice arriba (+y), base abajo
 
-export function beamMaterial({ color = [1, 1, 1], intensity = 0.3, edge = 2.2, axis = 1.7 } = {}) {
+export function beamMaterial({ color = [1, 1, 1], intensity = 0.3, edge = 3.6, axis = 2.2 } = {}) {
   return new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(...color) }, uIntensity: { value: intensity }, uEdge: { value: edge },

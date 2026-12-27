@@ -20,7 +20,7 @@ const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
 const car = new Car(scene), road = new Road(scene, reflection), city = new City(scene), traffic = new Traffic(scene);
 // Modelos GLB de Blender: se cargan en segundo plano; mientras tanto se ve el modelo procedural (fallback)
 loadModels().then(m => {
-  try { car.useModel(m.hovercar); traffic.useModels(m.traffic_sedan, m.traffic_van); city.useModels(m.street_lamp, m.sign_bracket); }
+  try { car.useModel(m.hovercar); traffic.useModels(m.traffic_sedan, m.traffic_van); city.useModels(m.street_lamp, m.sign_bracket, m); }
   catch (e) { console.warn('[models] error integrando GLB', e); }
 });
 const lights = new NightLights(scene), atmosphere = new Atmosphere(scene);

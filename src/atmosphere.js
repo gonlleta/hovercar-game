@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-export const FOG_COLOR = 0x0a3550;      // azul/cian oscuro
-export const FOG_DENSITY = 0.0085;      // THREE.FogExp2
+export const FOG_COLOR = 0x141c26;      // gris azulado urbano
+export const FOG_DENSITY = 0.0105;      // THREE.FogExp2
 
 // Lluvia en diagonal (líneas con shader, animadas 100% en GPU) + salpicaduras en el asfalto (anillos instanciados).
 export class Atmosphere {
@@ -16,8 +16,8 @@ export class Atmosphere {
     g.setAttribute('aRain', new THREE.BufferAttribute(rain, 4));
     this.u = {
       uTime: { value: 0 }, uCarSpeed: { value: 15 }, uCam: { value: new THREE.Vector3() },
-      uFall: { value: 16 }, uSlant: { value: -3.5 }, uH: { value: 22 }, uLen: { value: 1.3 },
-      uFog: { value: FOG_DENSITY }, uColor: { value: new THREE.Color(0.55, 0.75, 1.0) }, uAlpha: { value: 0.45 },
+      uFall: { value: 16 }, uSlant: { value: -3.5 }, uH: { value: 22 }, uLen: { value: 0.9 },
+      uFog: { value: FOG_DENSITY }, uColor: { value: new THREE.Color(0.5, 0.6, 0.75) }, uAlpha: { value: 0.2 },
     };
     this.rain = new THREE.LineSegments(g, new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,

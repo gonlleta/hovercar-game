@@ -47,7 +47,7 @@ const unmapped = m => { m.toneMapped = false; return m; }; // los emisivos no se
 export const emissiveMaterial = (k = 1, roughness = 0.4) => unmapped(patch(new THREE.MeshStandardMaterial({ roughness, metalness: 0 }), { emissive: k }));
 export const windowMaterial = () => unmapped(patch(new THREE.MeshStandardMaterial({ roughness: 0.15, metalness: 0.1 }), { emissive: 1.0 }));
 export const sidewalkMaterial = len => new THREE.MeshStandardMaterial({ ...cloneSet(sets().concrete, 0.7, len / 6), roughness: 1, metalness: 0.05 });
-export const groundMaterial = () => new THREE.MeshStandardMaterial({ color: 0x0b0a16, roughness: 0.95, metalness: 0 });
+export const groundMaterial = () => new THREE.MeshStandardMaterial({ color: 0x080a0d, roughness: 0.95, metalness: 0 });
 export function signMaterial(map) {
   return unmapped(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 2.4, roughness: 0.45, metalness: 0.1 }));
 }
@@ -56,7 +56,7 @@ export function signMaterial(map) {
 // la reflexión planar (uniforms de PlanarReflection) usando roughnessMap + normalMap para distorsionar y desenfocar.
 export function asphaltMaterial(roadLen, refl) {
   const t = cloneSet(sets().asphalt, 1, roadLen / ASPHALT_TILE_LEN);
-  const m = new THREE.MeshStandardMaterial({ ...t, color: new THREE.Color(0.75, 0.75, 0.8), roughness: 0.6, metalness: 0.1, normalScale: new THREE.Vector2(1.2, 1.2) });
+  const m = new THREE.MeshStandardMaterial({ ...t, color: new THREE.Color(0.34, 0.35, 0.38), roughness: 0.6, metalness: 0.1, normalScale: new THREE.Vector2(1.2, 1.2) });
   m.userData.scrollTextures = [t.map, t.roughnessMap, t.normalMap];
   m.userData.tileLen = ASPHALT_TILE_LEN;
   m.customProgramCacheKey = () => 'wetAsphalt';

@@ -9,7 +9,7 @@ export class NightLights {
       const l = new THREE.PointLight(0xffb878, 26, 32, 2); scene.add(l); return l;
     });
     this.neons = Array.from({ length: 2 }, () => {
-      const l = new THREE.PointLight(0xff30d0, 55, 40, 2); scene.add(l); return l;
+      const l = new THREE.PointLight(0xff30d0, 30, 40, 2); scene.add(l); return l;
     });
   }
   update(scroll) {
@@ -24,7 +24,7 @@ export class NightLights {
       const n = nc + k, odd = Math.abs(n) % 2 === 1;
       l.color.setHex(odd ? 0x30e0ff : 0xff30d0);
       l.position.set((odd ? -1 : 1) * 9.5, 11, np - NEON / 2 - NEON * k);
-      l.intensity = 55 * (k === 1 ? 1 - np / NEON : 1);
+      l.intensity = 30 * (k === 1 ? 1 - np / NEON : 1);
     });
   }
 }

@@ -7,8 +7,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GradingShader } from './grading.js';
 
 // Cadena: RenderPass (HDR) -> UnrealBloomPass -> OutputPass (ACES Filmic + sRGB) -> ShaderPass de color grading.
-// Bloom: threshold 1.5 sobre el buffer HDR => sólo brillan valores emisivos muy altos; ajustable con ?bloom=strength,radius,threshold
-const [S, R, T] = (new URLSearchParams(location.search).get('bloom') || '0.6,0.35,1.5').split(',').map(Number);
+// Bloom: strength 0.45, radius 0.4, threshold 0.9 (el auto y los faroles no se queman); ajustable con ?bloom=strength,radius,threshold
+const [S, R, T] = (new URLSearchParams(location.search).get('bloom') || '0.45,0.4,0.9').split(',').map(Number);
 export function createPost(renderer, scene, camera) {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));

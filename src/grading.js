@@ -4,7 +4,7 @@ export const GradingShader = {
   uniforms: {
     tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: [1280, 720] },
     uContrast: { value: 1.12 }, uSat: { value: 1.08 }, uShadowTint: { value: 1.0 }, uHighTint: { value: 1.0 },
-    uVignette: { value: 0.38 }, uGrain: { value: 0.035 }, uCA: { value: 0.004 },
+    uVignette: { value: 0.38 }, uGrain: { value: 0.035 }, uCA: { value: 0.0012 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -19,7 +19,7 @@ export const GradingShader = {
       vec2 d = vUv - 0.5;
       float r2 = dot( d * vec2( uRes.x / uRes.y, 1.0 ), d * vec2( uRes.x / uRes.y, 1.0 ) );
       // aberración cromática: nula en el centro, sólo se nota en los extremos
-      vec2 off = d * uCA * r2 * 4.0;
+      vec2 off = d * uCA * smoothstep( 0.55, 0.85, r2 );
       vec3 col = vec3( texture2D( tDiffuse, vUv + off ).r, texture2D( tDiffuse, vUv ).g, texture2D( tDiffuse, vUv - off ).b );
       float l = dot( col, vec3( 0.2126, 0.7152, 0.0722 ) );
       // contraste con curva en S suave alrededor del gris medio

@@ -116,7 +116,7 @@ def finalize(m, preview_view=None, ground=True):
     if PREV and preview_view: render_preview(m.name, *preview_view)
 
 def render_preview(name, cam_loc, target, size=(900, 560)):
-    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 24; sc.cycles.device = 'CPU'
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 24; sc.cycles.device = 'CPU'; sc.cycles.use_denoising = False
     sc.render.resolution_x, sc.render.resolution_y = size
     w = bpy.data.worlds.new('w'); w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (0.02, 0.04, 0.07, 1); sc.world = w
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); bpy.context.collection.objects.link(cam); sc.camera = cam
@@ -126,124 +126,219 @@ def render_preview(name, cam_loc, target, size=(900, 560)):
         l.rotation_euler = (Vector((0, 0, 0.8)) - l.location).to_track_quat('-Z', 'Y').to_euler(); bpy.context.collection.objects.link(l)
     sc.render.filepath = os.path.join(PREV, name + '.png'); bpy.ops.render.render(write_still=True)
 
-PAINT = 0xc4121f; BLACK = 0x101114; GLASS = 0x05070d; DARK = 0x2a2d35
+# ---------------------------------------------------------------------------------------------------------------
+# Casco suave por secciones (superelipse): permite carrocerías redondeadas, paneles con juntas y biseles.
+# stations: [(y, half_width, z_low, z_high)] ordenadas por y (frente del vehículo = +Y)
+# ---------------------------------------------------------------------------------------------------------------
+def _hermite(st, y):
+    ys = [s[0] for s in st]
+    if y <= ys[0]: return st[0][1:]
+    if y >= ys[-1]: return st[-1][1:]
+    i = max(k for k in range(len(ys) - 1) if ys[k] <= y)
+    def tan(k):
+        a, b = max(k - 1, 0), min(k + 1, len(st) - 1)
+        return [(st[b][j] - st[a][j]) / (ys[b] - ys[a]) for j in (1, 2, 3)]
+    h = ys[i + 1] - ys[i]; t = (y - ys[i]) / h
+    m0, m1 = tan(i), tan(i + 1)
+    h00, h10, h01, h11 = 2*t**3 - 3*t**2 + 1, t**3 - 2*t**2 + t, -2*t**3 + 3*t**2, t**3 - t**2
+    return tuple(h00 * st[i][j + 1] + h10 * h * m0[j] + h01 * st[i + 1][j + 1] + h11 * h * m1[j] for j in range(3))
+
+def hull(m, mat, st, y0=None, y1=None, n=3.2, N=20, step=0.16, scale=(1, 1, 1), xoff=0.0, dz=0.0):
+    y0 = st[0][0] if y0 is None else y0; y1 = st[-1][0] if y1 is None else y1
+    bm = m.bm(mat); k = max(2, math.ceil((y1 - y0) / step)); rings = []
+    for i in range(k + 1):
+        y = y0 + (y1 - y0) * i / k; hw, zl, zh = _hermite(st, y)
+        hw *= scale[0]; zc = (zl + zh) / 2 + dz; hh = (zh - zl) / 2 * scale[2]
+        ring = []
+        for j in range(N):
+            t = 2 * math.pi * j / N; c, s_ = math.cos(t), math.sin(t)
+            ring.append(bm.verts.new((xoff + hw * math.copysign(abs(c) ** (2 / n), c), y, zc + hh * math.copysign(abs(s_) ** (2 / n), s_))))
+        rings.append(ring)
+    for a, b in zip(rings[:-1], rings[1:]):
+        for j in range(N): bm.faces.new((a[j], a[(j + 1) % N], b[(j + 1) % N], b[j]))
+    bm.faces.new(rings[0][::-1]); bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+
+def paneled(m, mat, seam_mat, st, cuts, gap=0.014, **kw):
+    """Casco dividido en paneles con juntas (la junta se rellena con un casco negro más pequeño)."""
+    edges = [st[0][0]] + [c for c in cuts] + [st[-1][0]]
+    for a, b in zip(edges[:-1], edges[1:]):
+        ya = a + (gap / 2 if a != edges[0] else 0); yb = b - (gap / 2 if b != edges[-1] else 0)
+        hull(m, mat, st, ya, yb, **kw)
+    for c in cuts: hull(m, seam_mat, st, c - gap, c + gap, scale=(0.985, 1, 0.985), **kw)
+
+def dots(m, mat, p0, p1, n, size=0.03, axis_pad=0.0):
+    for i in range(n):
+        t = i / (n - 1); box(m, mat, tuple(p0[k] + (p1[k] - p0[k]) * t for k in range(3)), (size, size, size))
+
+def mats_common(m):
+    m.mat('black_matte', 0x0d0e10, 0.2, 0.55); m.mat('glass', 0x020306, 1.0, 0.05, bevel=False)
+    m.mat('metal_dark', 0x30333b, 1.0, 0.32)
+
+def intake(m, c, w, h, slats):
+    box(m, 'black_matte', c, (0.04, w, h))
+    for i in range(slats): box(m, 'metal_dark', (c[0] + math.copysign(0.012, c[0]), c[1], c[2] - h / 2 + h * (i + 0.5) / slats), (0.03, w * 0.92, 0.012))
+
+def turbine(m, cx, cz, y_rear):
+    cyl(m, 'metal_dark', (cx, y_rear + 0.2, cz), 0.26, 0.26, 0.42, 'Y', 24)             # carcasa metálica
+    cyl(m, 'black_matte', (cx, y_rear + 0.12, cz), 0.235, 0.235, 0.05, 'Y', 24)           # fondo profundo
+    for r_, d in ((0.19, 0.20), (0.12, 0.17)):                                           # anillos concéntricos hundidos
+        torus(m, 'metal_dark', (cx, y_rear + d, cz), r_, 0.012, 'Y', 24, 5)
+    cyl(m, 'metal_dark', (cx, y_rear + 0.14, cz), 0.04, 0.04, 0.1, 'Y', 12)
+    for k in range(10): box(m, 'metal_dark', (cx, y_rear + 0.16, cz), (0.012, 0.012, 0.36), Matrix.Rotation(k * math.pi / 10, 4, 'Y'))
+    torus(m, 'emit_amber', (cx, y_rear + 0.005, cz), 0.248, 0.011, 'Y', 32, 5)             # SÓLO un aro fino emisivo en el borde
 
 def hovercar():
-    m = Model('hovercar')
-    m.mat('paint_red', PAINT, 0.85, 0.28); m.mat('black_matte', BLACK, 0.3, 0.8); m.mat('glass', GLASS, 1.0, 0.06, bevel=False)
-    m.mat('metal_dark', DARK, 0.9, 0.4); m.mat('emit_amber', 0xff8a1c, 0, 0.4, 0xff8a1c, 7, False); m.mat('emit_tail', 0xff1426, 0, 0.4, 0xff1426, 8, False)
-    m.mat('emit_cyan', 0x30e6ff, 0, 0.4, 0x30e6ff, 6, False); m.mat('emit_white', 0xcfeaff, 0, 0.4, 0xcfeaff, 6, False)
-    H = [(-2.1, .82, .64, .20, .66), (-1.4, .98, .82, .17, .70), (-0.3, .98, .86, .16, .66), (0.6, .95, .88, .16, .60), (1.5, .84, .76, .17, .48), (2.1, .55, .46, .22, .38)]
-    loft(m, 'paint_red', H)
-    # parabrisas oscuro inclinado + cabina
-    loft(m, 'glass', [(-1.2, .70, .54, .68, .96), (-0.35, .66, .50, .66, 1.08), (0.15, .66, .50, .62, 1.08), (0.95, .74, .70, .56, .60)])
-    box(m, 'black_matte', (0, -0.1, 1.092), (0.92, 0.5, 0.03))                      # techo mate
+    m = Model('hovercar'); mats_common(m)
+    m.mat('paint_red', 0x7a0c16, 0.9, 0.25)
+    m.mat('emit_amber', 0xffa51f, 0, 0.4, 0xffa51f, 3.5, False); m.mat('emit_tail', 0xff1426, 0, 0.4, 0xff1426, 4, False)
+    m.mat('emit_cyan', 0x30e6ff, 0, 0.4, 0x30e6ff, 3, False); m.mat('emit_white', 0xcfeaff, 0, 0.4, 0xcfeaff, 3.5, False)
+    B = [(-2.05, .70, .20, .62), (-1.85, .88, .17, .70), (-1.2, .96, .15, .75), (-0.4, .95, .14, .68), (0.5, .92, .14, .58), (1.4, .84, .15, .46), (2.1, .55, .18, .34)]
+    paneled(m, 'paint_red', 'black_matte', B, [-1.45, -0.1, 0.75])
+    hull(m, 'black_matte', [(y, hw, zl, zl + 0.1) for (y, hw, zl, zh) in B], scale=(1.012, 1, 1))     # faldón / zócalo mate
+    G = [(-1.15, .60, .66, .82), (-0.75, .66, .66, 1.02), (0.0, .64, .64, 1.10), (0.55, .66, .60, .98), (1.15, .74, .56, .64)]
+    hull(m, 'glass', G, n=2.6, scale=(1.0, 1, 1))                                                  # cabina con vidrio polarizado
+    hull(m, 'black_matte', [(-0.7, .46, 1.0, 1.04), (0.0, .5, 1.075, 1.115), (0.45, .46, 0.97, 1.01)], n=3.0)  # techo mate
     for s in (-1, 1):
-        surface_panel(m, 'black_matte', H, 0.85, 1.4, 0.17, 0.3 * s)               # tomas del capó
-        box(m, 'black_matte', (s * 0.975, 0.5, 0.36), (0.05, 0.9, 0.10))           # toma lateral
-        box(m, 'black_matte', (s * 1.03, 0, 0.215), (0.07, 3.2, 0.09))             # faldones
-    box(m, 'black_matte', (0, 2.12, 0.195), (1.55, 0.5, 0.035))                     # splitter frontal
-    box(m, 'black_matte', (0, 2.09, 0.30), (0.6, 0.03, 0.10))                       # toma frontal
-    for s in (-1, 1): box(m, 'emit_white', (s * 0.5, 1.98, 0.325), (0.32, 0.14, 0.06), spin_about_y((0, 0, 0), 0).to_3x3().to_4x4())
-    # difusor trasero + aletas
-    box(m, 'black_matte', (0, -2.05, 0.12), (1.65, 0.75, 0.06))
-    for i in range(-3, 4): box(m, 'black_matte', (i * 0.22, -2.05, 0.06), (0.03, 0.75, 0.12))
-    # alerón: pala + endplates + soportes
-    box(m, 'black_matte', (0, -1.82, 1.0), (1.95, 0.5, 0.045))
+        for y, l in ((-0.25, 0.9),): box(m, 'black_matte', (s * 0.63, y, 0.82), (0.02, 0.03, 0.3))   # pilares
+        box(m, 'black_matte', (s * 1.0, 0.45, 0.62), (0.04, 0.1, 0.05))                                # espejos
+        box(m, 'black_matte', (s * 0.3, 0.95, 0.52), (0.28, 0.6, 0.02))                                # tomas del capó
+        for i in range(5): box(m, 'metal_dark', (s * 0.3, 0.7 + i * 0.12, 0.525), (0.26, 0.012, 0.01))
+        intake(m, (s * 0.97, -1.0, 0.44), 0.62, 0.2, 5)                                                # tomas laterales con rejilla
+        box(m, 'emit_white', (s * 0.58, 2.04, 0.34), (0.40, 0.03, 0.035))                              # faros LED finos
+    box(m, 'black_matte', (0, 1.97, 0.19), (1.45, 0.3, 0.03)); box(m, 'black_matte', (0, 2.06, 0.28), (0.8, 0.05, 0.09))
+    # difusor inferior mecánico + aletas
+    box(m, 'black_matte', (0, -1.9, 0.12), (1.5, 0.6, 0.04), Matrix.Rotation(0.18, 4, 'X'))
+    for i in range(-4, 5): box(m, 'black_matte', (i * 0.17, -1.9, 0.08), (0.022, 0.6, 0.1))
+    # alerón de fibra
+    box(m, 'black_matte', (0, -1.78, 0.98), (1.9, 0.42, 0.035)); box(m, 'black_matte', (0, -1.88, 0.93), (1.7, 0.18, 0.025))
     for s in (-1, 1):
-        box(m, 'black_matte', (s * 0.97, -1.82, 0.9), (0.035, 0.55, 0.38))
-        box(m, 'black_matte', (s * 0.5, -1.85, 0.82), (0.07, 0.12, 0.3))
-    # turbinas circulares traseras: carcasa, aro ámbar emisivo, núcleo y aspas
+        box(m, 'black_matte', (s * 0.95, -1.78, 0.88), (0.03, 0.46, 0.3)); box(m, 'metal_dark', (s * 0.4, -1.8, 0.82), (0.05, 0.1, 0.28))
+    # turbinas traseras
+    for s in (-1, 1): turbine(m, s * 0.52, 0.40, -2.2)
+    box(m, 'black_matte', (0, -2.045, 0.40), (1.55, 0.03, 0.38))                                       # panel trasero oscuro entre turbinas
+    box(m, 'emit_tail', (0, -2.075, 0.66), (1.18, 0.02, 0.022))                                          # barra de freno LED fina
+    # estabilizadores laterales con hileras de LED ámbar y luz inferior
     for s in (-1, 1):
-        cx = s * 0.55; cz = 0.34
-        cyl(m, 'metal_dark', (cx, -2.18, cz), 0.25, 0.25, 0.46, 'Y')
-        torus(m, 'emit_amber', (cx, -2.42, cz), 0.215, 0.032, 'Y')
-        cyl(m, 'black_matte', (cx, -2.3, cz), 0.2, 0.2, 0.05, 'Y')
-        cyl(m, 'metal_dark', (cx, -2.33, cz), 0.05, 0.05, 0.08, 'Y', 12)
-        for k in range(8):
-            box(m, 'metal_dark', (cx, -2.34, cz), (0.015, 0.03, 0.34), Matrix.Rotation(k * math.pi / 8, 4, 'Y'))
-        for k in range(8):  # tornillos del aro
-            a = k * math.pi / 4; cyl(m, 'metal_dark', (cx + 0.27 * math.cos(a), -2.4, cz + 0.27 * math.sin(a)), 0.02, 0.02, 0.05, 'Y', 6)
-    box(m, 'emit_tail', (0, -2.13, 0.625), (1.56, 0.08, 0.05))                     # barra de freno horizontal
-    # estabilizadores laterales + luces inferiores
+        hull(m, 'paint_red', [(-1.3, .13, .16, .30), (0, .16, .14, .33), (1.2, .05, .17, .25)], xoff=1.34 * s, n=2.6)
+        box(m, 'black_matte', (s * 1.1, -0.1, 0.25), (0.45, 0.35, 0.03)); box(m, 'black_matte', (s * 1.34, -1.2, 0.44), (0.03, 0.5, 0.26))
+        dots(m, 'emit_amber', (s * 1.5, -1.0, 0.26), (s * 1.5, 1.0, 0.26), 14, 0.028)
+        dots(m, 'emit_amber', (s * 1.5, -0.95, 0.205), (s * 1.5, 0.95, 0.205), 13, 0.022)
+        box(m, 'emit_cyan', (s * 1.34, -0.05, 0.115), (0.12, 2.0, 0.015))
+    finalize(m, ((-5.5, -7, 3), (0, 0, 0.55)))
+
+def vehicle(name, color, B, cuts, G, windows, roof, L, tail_w, head_w, tail_z, head_z, tail_y, head_y, extra=None):
+    m = Model(name); mats_common(m)
+    m.mat('paint', color, 0.85, 0.3)
+    m.mat('emit_tail', 0xff1426, 0, 0.4, 0xff1426, 3.5, False); m.mat('emit_head', 0xcfeaff, 0, 0.4, 0xcfeaff, 3.0, False)
+    m.mat('emit_amber', 0xffa51f, 0, 0.4, 0xffa51f, 3.0, False)
+    paneled(m, 'paint', 'black_matte', B, cuts)
+    hull(m, 'black_matte', [(y, hw, zl, zl + 0.12) for (y, hw, zl, zh) in B], scale=(1.012, 1, 1))   # paragolpes/zócalo
+    hull(m, 'paint', G, n=2.6, scale=(0.995, 1, 1))
+    for a, b in windows: hull(m, 'glass', G, a, b, n=2.6, scale=(1.012, 1, 1.0))                    # vidrios sobre-pilares: marco en relieve
+    hull(m, 'black_matte', roof, n=3.0)
+    zl, zh = tail_z, head_z
+    box(m, 'emit_tail', (0, tail_y, zl), (tail_w, 0.03, 0.04)); box(m, 'emit_head', (0, head_y, zh), (head_w, 0.03, 0.04))
     for s in (-1, 1):
-        loft(m, 'paint_red', [(-1.2, .15, .13, .14, .30), (0, .17, .14, .13, .33), (1.1, .05, .04, .16, .24)], 1.33 * s)
-        box(m, 'black_matte', (s * 1.1, -0.1, 0.25), (0.45, 0.35, 0.05))
-        box(m, 'black_matte', (s * 1.33, -1.25, 0.46), (0.04, 0.5, 0.3))            # aleta
-        box(m, 'emit_cyan', (s * 1.33, -0.05, 0.12), (0.14, 2.0, 0.025))            # luz inferior
-        box(m, 'emit_cyan', (s * 1.485, -0.05, 0.25), (0.02, 1.8, 0.03))            # tira lateral
-    finalize(m, ((-4.5, -6.5, 2.6), (0, 0, 0.55)))
+        box(m, 'emit_tail', (s * (tail_w / 2 - 0.1), tail_y + 0.005, zl), (0.2, 0.035, 0.09)); box(m, 'emit_head', (s * (head_w / 2 - 0.1), head_y - 0.005, zh), (0.24, 0.035, 0.07))
+        box(m, 'metal_dark', (s * 0.5, tail_y - 0.04, 0.3), (0.34, 0.08, 0.1)); box(m, 'black_matte', (s * (B[2][1] + 0.0), 0, B[2][2] + 0.3), (0.03, L * 0.5, 0.03))
+        dots(m, 'emit_amber', (s * (B[2][1] + 0.015), -L * 0.2, B[2][2] + 0.08), (s * (B[2][1] + 0.015), L * 0.2, B[2][2] + 0.08), 6, 0.022)
+        box(m, 'black_matte', (s * 0.98, L * 0.12, B[2][2] + 0.5), (0.03, 0.04, 0.5))
+    box(m, 'black_matte', (0, head_y + 0.02, B[-1][2] + 0.03), (1.4, 0.3, 0.03))                       # splitter
+    if extra: extra(m)
+    return m
 
 def sedan():
-    m = Model('traffic_sedan')
-    m.mat('paint', 0xe6e8ee, 0.8, 0.3); m.mat('black_matte', BLACK, 0.3, 0.8); m.mat('glass', GLASS, 1.0, 0.06, bevel=False)
-    m.mat('metal_dark', DARK, 0.9, 0.4); m.mat('emit_tail', 0xff1426, 0, 0.4, 0xff1426, 8, False)
-    m.mat('emit_head', 0xcfeaff, 0, 0.4, 0xcfeaff, 6, False); m.mat('emit_under', 0xff30c0, 0, 0.4, 0xff30c0, 6, False)
-    H = [(-2.2, .85, .70, .22, .78), (-1.2, .95, .85, .20, .85), (0.4, .95, .85, .20, .80), (1.5, .90, .80, .20, .60), (2.2, .60, .50, .24, .42)]
-    loft(m, 'paint', H)
-    loft(m, 'glass', [(-1.3, .70, .55, .80, 1.0), (-0.5, .68, .52, .80, 1.18), (0.3, .68, .52, .76, 1.16), (1.1, .76, .70, .60, .64)])
-    box(m, 'black_matte', (0, -0.1, 1.19), (0.95, 0.7, 0.03))
-    for s in (-1, 1):
-        box(m, 'black_matte', (s * 0.99, 0, 0.26), (0.06, 3.6, 0.1))
-        box(m, 'emit_under', (s * 0.97, 0, 0.17), (0.04, 3.0, 0.03))
-        box(m, 'emit_head', (s * 0.62, 2.12, 0.34), (0.4, 0.12, 0.06))
-        box(m, 'black_matte', (s * 0.97, -2.0, 0.72), (0.04, 0.5, 0.26))        # aletas traseras
-    box(m, 'black_matte', (0, 2.2, 0.22), (1.5, 0.4, 0.035)); box(m, 'black_matte', (0, -2.15, 0.15), (1.5, 0.5, 0.06))
-    box(m, 'black_matte', (0, -1.95, 0.93), (1.7, 0.4, 0.04))                  # alerón
-    box(m, 'emit_tail', (0, -2.23, 0.7), (1.55, 0.06, 0.07))                   # luz trasera continua
-    for s in (-1, 1): box(m, 'metal_dark', (s * 0.5, -2.28, 0.3), (0.36, 0.1, 0.14))
+    B = [(-2.4, .70, .28, .74), (-2.15, .88, .24, .82), (-1.2, .94, .22, .86), (0.6, .93, .22, .80), (1.7, .88, .23, .64), (2.4, .62, .28, .46)]
+    G = [(-1.35, .64, .80, .92), (-0.8, .70, .78, 1.20), (0.2, .70, .76, 1.22), (0.95, .72, .70, .94), (1.5, .78, .64, .76)]
+    roof = [(-0.75, .52, 1.17, 1.22), (0.2, .52, 1.19, 1.24), (0.55, .52, 1.1, 1.14)]
+    m = vehicle('traffic_sedan', 0xe6e8ee, B, [-1.2, 0.55, 1.5], G, [(-1.1, -0.35), (-0.25, 0.4), (0.62, 1.2)], roof, 4.8, 1.15, 1.15, 0.73, 0.4, -2.43, 2.42)
     finalize(m, ((-5, -7, 3), (0, 0, 0.7)))
 
 def van():
-    m = Model('traffic_van')
-    m.mat('paint', 0xdfe3ea, 0.7, 0.35); m.mat('black_matte', BLACK, 0.3, 0.8); m.mat('glass', GLASS, 1.0, 0.06, bevel=False)
-    m.mat('metal_dark', DARK, 0.9, 0.4); m.mat('emit_tail', 0xff1426, 0, 0.4, 0xff1426, 8, False)
-    m.mat('emit_head', 0xcfeaff, 0, 0.4, 0xcfeaff, 6, False); m.mat('emit_under', 0x30e6ff, 0, 0.4, 0x30e6ff, 6, False)
-    H = [(-2.5, .95, .88, .24, 1.75), (-1.2, 1.0, .95, .22, 1.85), (1.2, 1.0, .95, .22, 1.85), (2.0, .98, .90, .22, 1.45), (2.5, .75, .65, .28, .85)]
-    loft(m, 'paint', H)
-    loft(m, 'glass', [(1.25, .90, .88, 1.38, 1.76), (2.0, .88, .80, 1.12, 1.46)])
-    box(m, 'black_matte', (0, -0.35, 1.93), (1.6, 2.4, 0.1))                    # pod de techo
-    for k in range(3): box(m, 'black_matte', (0, -1.4 + k * 1.0, 1.99), (1.3, 0.06, 0.05))
-    for s in (-1, 1):
-        box(m, 'black_matte', (s * 1.01, 0, 0.3), (0.07, 4.6, 0.12))
-        box(m, 'emit_under', (s * 0.98, 0, 0.2), (0.04, 4.0, 0.03))
-        box(m, 'emit_tail', (s * 0.86, -2.52, 1.0), (0.12, 0.06, 0.9))            # barras verticales traseras
-        box(m, 'emit_head', (s * 0.55, 2.47, 0.62), (0.34, 0.1, 0.08))
-        box(m, 'metal_dark', (s * 0.4, -2.55, 0.4), (0.4, 0.14, 0.2))
-        box(m, 'black_matte', (s * 1.0, 0.6, 0.95), (0.05, 0.05, 1.0))            # línea de puerta lateral
-    box(m, 'black_matte', (0, -2.52, 1.0), (0.04, 0.05, 1.6)); box(m, 'black_matte', (0, -2.52, 1.35), (1.7, 0.05, 0.04))  # puertas traseras
-    box(m, 'black_matte', (0, 2.5, 0.28), (1.4, 0.3, 0.04))
-    finalize(m, ((-5.5, -8, 3.5), (0, 0, 0.9)))
+    B = [(-2.65, .80, .30, 1.30), (-2.4, .98, .26, 1.74), (-0.5, .98, .26, 1.78), (1.4, .96, .27, 1.70), (2.0, .92, .29, .98), (2.65, .62, .34, .62)]
+    G = [(0.7, .97, 1.05, 1.74), (1.35, .96, 1.0, 1.76), (1.95, .90, .90, 1.20), (2.3, .84, .80, .98)]
+    roof = [(0.0, .6, 1.76, 1.81), (0.9, .6, 1.76, 1.81)]
+    m = vehicle('traffic_van', 0xdfe3ea, B, [-1.0, 0.6, 1.5], G, [(0.78, 1.3), (1.4, 2.25)], roof, 5.3, 1.25, 1.0, 1.1, 0.5, -2.68, 2.62)
+    finalize(m, ((-5.5, -7.5, 3.4), (0, 0, 0.9)))
 
 def street_lamp():
-    m = Model('street_lamp')
-    m.mat('metal_dark', DARK, 0.9, 0.4); m.mat('black_matte', BLACK, 0.3, 0.8)
-    m.mat('emit_cyan', 0x30e6ff, 0, 0.4, 0x30e6ff, 6, False); m.mat('emit_lamp', 0xffb878, 0, 0.4, 0xffb878, 9, False)
+    m = Model('street_lamp'); mats_common(m)
+    m.mat('emit_cyan', 0x30e6ff, 0, 0.4, 0x30e6ff, 3, False); m.mat('emit_lamp', 0xffb878, 0, 0.4, 0xffb878, 5, False)
     box(m, 'metal_dark', (0, 0, 0.15), (0.55, 0.55, 0.3)); cyl(m, 'black_matte', (0, 0, 0.36), 0.22, 0.2, 0.12, 'Z', 12)
     cyl(m, 'metal_dark', (0, 0, 4.6), 0.15, 0.1, 8.6, 'Z', 12)
     for z in (1.2, 3.0, 5.0, 7.2): cyl(m, 'black_matte', (0, 0, z), 0.17, 0.17, 0.08, 'Z', 12)
-    cyl(m, 'emit_cyan', (0, 0, 2.1), 0.15, 0.15, 0.05, 'Z', 12); cyl(m, 'emit_cyan', (0, 0, 6.2), 0.13, 0.13, 0.05, 'Z', 12)
-    box(m, 'metal_dark', (0.9, 0, 8.85), (1.9, 0.14, 0.14))                                     # brazo
-    box(m, 'metal_dark', (0.55, 0, 8.5), (1.0, 0.09, 0.09), Matrix.Rotation(-0.6, 4, 'Y'))       # refuerzo diagonal
+    cyl(m, 'emit_cyan', (0, 0, 2.1), 0.15, 0.15, 0.04, 'Z', 12); cyl(m, 'emit_cyan', (0, 0, 6.2), 0.13, 0.13, 0.04, 'Z', 12)
+    box(m, 'metal_dark', (0.9, 0, 8.85), (1.9, 0.14, 0.14)); box(m, 'metal_dark', (0.55, 0, 8.5), (1.0, 0.09, 0.09), Matrix.Rotation(-0.6, 4, 'Y'))
     box(m, 'black_matte', (1.7, 0, 8.93), (1.0, 0.5, 0.14)); box(m, 'black_matte', (1.7, 0, 9.02), (0.8, 0.4, 0.05))
-    box(m, 'emit_lamp', (1.7, 0, 8.855), (0.86, 0.4, 0.02))                                      # panel de luz hacia abajo
-    box(m, 'metal_dark', (0, 0, 8.35), (0.9, 0.1, 0.08))                                         # travesaño de cables
+    box(m, 'emit_lamp', (1.7, 0, 8.855), (0.86, 0.4, 0.02))
+    box(m, 'metal_dark', (0, 0, 8.35), (0.9, 0.1, 0.08))
     for s in (-1, 1): cyl(m, 'black_matte', (s * 0.35, 0, 8.45), 0.035, 0.035, 0.12, 'Z', 8)
     finalize(m, ((6, -6, 5), (0.5, 0, 4.2)))
 
 def sign_bracket():
-    m = Model('sign_bracket')
-    m.mat('metal_dark', DARK, 0.9, 0.4); m.mat('black_matte', BLACK, 0.3, 0.8); m.mat('emit_amber', 0xff8a1c, 0, 0.4, 0xff8a1c, 6, False)
-    # marco del cartel (plano del cartel 2.2 x 6.6 centrado en el origen, normal +Z)
+    m = Model('sign_bracket'); mats_common(m)
+    m.mat('emit_amber', 0xff8a1c, 0, 0.4, 0xff8a1c, 3, False)
     for y in (-3.33, 3.33): box(m, 'metal_dark', (0, y, -0.02), (2.4, 0.13, 0.16))
     for x in (-1.13, 1.13): box(m, 'metal_dark', (x, 0, -0.02), (0.13, 6.6, 0.16))
     for x in (-0.6, 0.6):
         for y in (-2.2, 2.2):
-            cyl(m, 'metal_dark', (x, y, -0.45), 0.05, 0.05, 0.7, 'Z', 6)
-            box(m, 'black_matte', (x, y, -0.82), (0.32, 0.32, 0.05))
-    cyl(m, 'black_matte', (0.85, 0, -0.55), 0.035, 0.035, 6.0, 'Y', 6)                           # conducto
+            cyl(m, 'metal_dark', (x, y, -0.45), 0.05, 0.05, 0.7, 'Z', 6); box(m, 'black_matte', (x, y, -0.82), (0.32, 0.32, 0.05))
+    cyl(m, 'black_matte', (0.85, 0, -0.55), 0.035, 0.035, 6.0, 'Y', 6)
     for y in (-2.4, 0, 2.4): box(m, 'metal_dark', (0.85, y, -0.55), (0.1, 0.08, 0.1))
     box(m, 'black_matte', (0, 3.5, 0.12), (0.7, 0.14, 0.12)); box(m, 'emit_amber', (0, 3.45, 0.2), (0.5, 0.06, 0.03))
-    finalize(m, ((4, 5, 2), (0, 0, 0)), ground=False)  # marco local del cartel: se rota +90° en X al instanciar
+    finalize(m, ((4, 5, 2), (0, 0, 0)), ground=False)
 
-for f in (hovercar, sedan, van, street_lamp, sign_bracket): f()
+# ---- Módulos de fachada (se apilan en el juego): ancho 12.5 en X, fachada en y=0, relieve hacia -Y (= +Z en glTF, hacia la avenida) ----
+def facade_mats(m):
+    m.mat('concrete', 0x77797e, 0.0, 0.9, bevel=False); m.mat('trim', 0x4a4c52, 0.0, 0.85, bevel=False)
+    m.mat('metal_rust', 0x3a2a22, 0.8, 0.6, bevel=False); m.mat('dark_glass', 0x07090d, 0.8, 0.12, bevel=False)
+    m.mat('emit_amber', 0xffa51f, 0, 0.4, 0xffa51f, 3.0, False)
+
+BAYS = 3; W = 12.5
+def bay_x(i): return -W / 2 + W / BAYS * (i + 0.5)
+
+def building_a():   # planta baja: zócalo, locales con vidriera hundida, puerta y marquesina
+    m = Model('building_a'); facade_mats(m)
+    box(m, 'concrete', (0, 0.05, 1.5), (W, 0.1, 3.0))                      # muro base (retranqueado)
+    for i in range(BAYS):
+        x = bay_x(i); bw = W / BAYS - 1.0
+        box(m, 'dark_glass', (x, -0.03, 1.2), (bw, 0.04, 2.0))              # vidriera
+        for dx in (-bw / 2, bw / 2): box(m, 'trim', (x + dx, -0.1, 1.25), (0.2, 0.2, 2.2))   # jambas con relieve
+        box(m, 'trim', (x, -0.1, 2.28), (bw + 0.4, 0.22, 0.2)); box(m, 'trim', (x, -0.1, 0.12), (bw + 0.4, 0.22, 0.24))
+        box(m, 'trim', (x, -0.08, 1.2), (0.06, 0.1, 2.0))                    # parante central
+    box(m, 'concrete', (0, -0.9, 2.78), (W + 0.3, 1.9, 0.22))               # marquesina volada
+    box(m, 'trim', (0, -1.85, 2.72), (W + 0.3, 0.1, 0.4))
+    box(m, 'emit_amber', (0, -1.0, 2.655), (W - 0.6, 0.06, 0.02))           # tira LED bajo la marquesina
+    for x in (-W / 2 + 0.3, W / 2 - 0.3): cyl(m, 'metal_rust', (x, -0.1, 1.5), 0.08, 0.08, 3.0, 'Z', 6)   # cañerías
+    finalize(m, ((6, -14, 4), (0, 0, 1.5)), ground=False)
+
+def building_b():   # piso tipo: ventanas con marco hundido, antepecho, balcón metálico, cañerías y aire acondicionado
+    m = Model('building_b'); facade_mats(m)
+    for i in range(BAYS):
+        x = bay_x(i); ww = 1.9
+        box(m, 'trim', (x, -0.1, 1.74), (ww + 0.5, 0.22, 0.18))            # dintel
+        box(m, 'trim', (x, -0.16, -0.06), (ww + 0.6, 0.34, 0.12))          # alféizar
+        for dx in (-ww / 2 - 0.1, ww / 2 + 0.1): box(m, 'trim', (x + dx, -0.09, 0.84), (0.2, 0.2, 1.8))  # jambas
+    # balcón en la bahía central
+    x = bay_x(1); box(m, 'metal_rust', (x, -0.5, -0.12), (2.6, 1.0, 0.08))
+    for dx in (-1.25, -0.4, 0.4, 1.25): box(m, 'metal_rust', (x + dx, -0.97, 0.35), (0.03, 0.03, 0.9))
+    box(m, 'metal_rust', (x, -0.97, 0.8), (2.6, 0.04, 0.04))
+    for dx in (-1.25, 1.25): box(m, 'metal_rust', (x + dx, -0.5, 0.35), (0.03, 0.96, 0.03)); 
+    # aire acondicionado bajo la ventana de la bahía 3
+    x = bay_x(2); box(m, 'trim', (x, -0.35, -0.4), (0.95, 0.5, 0.55)); box(m, 'dark_glass', (x, -0.62, -0.4), (0.8, 0.04, 0.4))
+    for k in range(5): box(m, 'metal_rust', (x, -0.62, -0.55 + k * 0.1), (0.78, 0.03, 0.025))
+    for xx in (-W / 2 + 0.25, W / 2 - 0.25): cyl(m, 'metal_rust', (xx, -0.12, 1.7), 0.07, 0.07, 3.4, 'Z', 6)      # cañerías verticales
+    finalize(m, ((6, -12, 3), (0, 0, 1.2)), ground=False)
+
+def building_c():   # remate: cornisa, parapeto y detalles de azotea
+    m = Model('building_c'); facade_mats(m)
+    box(m, 'concrete', (0, -0.1, 0.35), (W + 0.4, 0.5, 0.7))
+    box(m, 'trim', (0, -0.38, 0.78), (W + 0.7, 0.9, 0.16))
+    box(m, 'trim', (0, -0.55, 0.05), (W + 0.5, 0.2, 0.16))
+    for i in range(14): box(m, 'trim', (-W / 2 + 0.4 + i * (W - 0.8) / 13, -0.28, 0.4), (0.28, 0.32, 0.5))      # ménsulas
+    box(m, 'concrete', (0, 0.05, 1.3), (W, 0.4, 0.55))                      # parapeto
+    box(m, 'metal_rust', (3.2, 0.4, 2.0), (1.4, 1.2, 1.4)); cyl(m, 'metal_rust', (-3.5, 0.5, 2.6), 0.04, 0.04, 2.6, 'Z', 6)
+    finalize(m, ((6, -12, 3), (0, 0, 0.8)), ground=False)
+
+for f in (hovercar, sedan, van, street_lamp, sign_bracket, building_a, building_b, building_c): f()

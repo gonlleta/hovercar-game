@@ -78,13 +78,18 @@ export class City {
   }
 
   // Sustituye postes y estructuras de carteles por los GLB de Blender (instanciados, una capa por material)
-  useModels(lamp, bracket) {
+  useModels(lamp, bracket, all = {}) {
+    const TINT = new Set(['concrete', 'trim']);   // piezas que toman el color del edificio (instanceColor)
     const make = (root, perSeg, pre) => {
       if (!root) return null;
-      const subs = bakeParts(root, pre).map(p => new Layer(p.geometry, p.material, perSeg, false));
+      const subs = bakeParts(root, pre).map(p => new Layer(p.geometry, p.material, perSeg, TINT.has(p.name)));
       for (const l of subs) { this.layers.push(l); this.group.add(l.mesh); }
-      return { add: m => subs.forEach(l => l.add(m)) };
+      return { add: (m, c) => subs.forEach(l => l.add(m, c)) };
     };
+    // módulos de fachada con relieve real (Blender): planta baja + pisos apilados + remate
+    if (all.building_a && all.building_b && all.building_c) {
+      this.facA = make(all.building_a, 8); this.facB = make(all.building_b, 80); this.facC = make(all.building_c, 16);
+    }
     this.lampM = make(lamp, 4);
     this.bracketM = make(bracket, 8, new THREE.Matrix4().makeRotationX(Math.PI / 2)); // marco local del cartel: alto en Y, normal +Z
     for (let i = 0; i < S; i++) this.regen(i);
@@ -119,26 +124,33 @@ export class City {
         const col = hsl(0.55 + r() * 0.3, 0.1 + r() * 0.12, 0.6 + r() * 0.3);
         const body = r() < 0.5 ? brick : conc, cornice = new THREE.Color(0.7, 0.7, 0.75);
         body.add(mat(cx, h / 2, zc, dx, h, dz), col);
-        conc.add(mat(cx, h + 0.3, zc, dx + 0.6, 0.6, dz + 0.6), cornice);
+        if (!this.facC) conc.add(mat(cx, h + 0.3, zc, dx + 0.6, 0.6, dz + 0.6), cornice);
         if (r() > 0.45) { // remate escalonado
           const h2 = 4 + r() * 14, dx2 = dx * 0.6, dz2 = dz * 0.8;
           const cx2 = xin + side * (dx - dx2 / 2 - 0.5);
           body.add(mat(cx2, h + 0.6 + h2 / 2, zc, dx2, h2, dz2), col);
-          conc.add(mat(cx2, h + 0.6 + h2 + 0.3, zc, dx2 + 0.6, 0.6, dz2 + 0.6), cornice);
+          if (!this.facC) conc.add(mat(cx2, h + 0.6 + h2 + 0.3, zc, dx2 + 0.6, 0.6, dz2 + 0.6), cornice);
         }
         // ventanas en grilla sobre la fachada que da a la avenida
-        const cols = Math.max(2, Math.floor(dz / 2.7)), rows = Math.min(14, Math.floor((h - 3) / 3.4)), sp = dz / cols;
+        const fac = !!this.facB;
+        const cols = fac ? 3 : Math.max(2, Math.floor(dz / 2.7)), rows = Math.min(fac ? 11 : 14, Math.floor((h - 3) / 3.4)), sp = dz / cols;
+        if (fac) { // módulos con relieve: base con marquesina, pisos con marcos/balcones/cañerías, cornisa
+          const tint = col.clone().multiplyScalar(0.8), sxm = dz / 12.5;
+          this.facA.add(mat(xin, 0, zc, sxm, 1, 1, ry), tint);
+          for (let rr = 0; rr < rows; rr++) this.facB.add(mat(xin, 3 + rr * 3.4, zc, sxm, 1, 1, ry), tint);
+          this.facC.add(mat(xin, h, zc, sxm, 1, 1, ry), tint);
+        }
         for (let rr = 0; rr < rows; rr++) for (let c = 0; c < cols; c++) {
           const k = r(); if (k > 0.72) continue;
-          const wc = k < 0.3 ? new THREE.Color(1.6, 1.2, 0.6) : k < 0.55 ? new THREE.Color(0.5, 1.4, 1.9) : new THREE.Color(1.7, 0.5, 1.4);
-          windows.add(mat(xin - side * 0.03, 3 + rr * 3.4 + 0.8, zc - dz / 2 + sp * (c + 0.5), 1.3, 1.7, 1, ry), wc);
+          const wc = k < 0.3 ? new THREE.Color(1.6, 1.2, 0.6) : k < 0.55 ? new THREE.Color(0.5, 1.4, 1.9) : new THREE.Color(1.5, 1.35, 1.15);
+          windows.add(mat(xin - side * 0.03, 3 + rr * 3.4 + 0.8, zc - dz / 2 + sp * (c + 0.5), fac ? 1.8 : 1.3, 1.7, 1, ry), wc);
         }
         // aires acondicionados
-        const nAc = 1 + ((r() * 3) | 0);
+        const nAc = this.facB ? 0 : 1 + ((r() * 3) | 0);
         for (let a = 0; a < nAc; a++)
           misc.add(mat(xin - side * 0.45, 4 + r() * (h - 6), zc + (r() - 0.5) * (dz - 2), 0.9, 0.6, 1.3), new THREE.Color(0.35, 0.37, 0.42));
         // tuberías verticales
-        for (const e of [-1, 1])
+        if (!this.facB) for (const e of [-1, 1])
           cylLit.add(mat(xin - side * 0.2, h / 2, zc + e * (dz / 2 - 0.4), 0.22, h, 0.22), new THREE.Color(0.3, 0.17, 0.12));
         // carteles verticales
         if (h > 16 && r() < 0.45) {
