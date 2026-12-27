@@ -37,19 +37,22 @@ export function createScene() {
   sun.position.set(-20, 30, -40); scene.add(sun);
   const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 500);
   camera.position.set(0, 3, 8);
-  const lookTarget = new THREE.Vector3();
-  function updateCamera(car, speedNorm, dt) {
-    const k = 1 - Math.exp(-4 * dt);
-    const tx = car.position.x * 0.6, ty = 2.8 + speedNorm * 0.4, tz = 7 + speedNorm * 1.5;
-    camera.position.x += (tx - camera.position.x) * k;
-    camera.position.y += (ty - camera.position.y) * k;
-    camera.position.z += (tz - camera.position.z) * k;
-    lookTarget.x += (car.position.x * 0.85 - lookTarget.x) * k;
-    lookTarget.set(lookTarget.x, 1.2, -20);
-    camera.lookAt(lookTarget);
+  // Cámara en tercera persona que sigue el rumbo del auto con yaw suavizado; no atraviesa edificios (collide)
+  const state = { yaw: 0, init: false };
+  const cp = { x: 0, z: 0 };
+  function updateCamera(car, speedNorm, dt, collide) {
+    if (!state.init) { state.yaw = car.theta; state.init = true; }
+    let d = car.theta - state.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    state.yaw += d * (1 - Math.exp(-4.5 * dt));
+    const dist = 7.2 + speedNorm * 1.8, sy = Math.sin(state.yaw), cyw = Math.cos(state.yaw);
+    cp.x = car.x + sy * dist; cp.z = car.z + cyw * dist;
+    collide?.(cp, 0.9);
+    camera.position.set(cp.x, 2.9 + speedNorm * 0.5, cp.z);
+    camera.lookAt(car.x - sy * 9, 1.3, car.z - cyw * 9);
     sky.position.copy(camera.position);
-    const fov = 62 + speedNorm * 16;
+    const k = 1 - Math.exp(-4 * dt), fov = 62 + speedNorm * 16;
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * k; camera.updateProjectionMatrix(); }
+    return state.yaw;
   }
   function resize() {
     renderer.setSize(innerWidth, innerHeight);

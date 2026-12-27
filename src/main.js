@@ -3,8 +3,7 @@ import * as THREE from 'three';
 import { createScene } from './scene.js';
 import { loadModels } from './models.js';
 import { Car } from './car.js';
-import { Road } from './road.js';
-import { City } from './city.js';
+import { World } from './world.js';
 import { Traffic } from './traffic.js';
 import { createPost } from './postprocessing.js';
 import { Input } from './input.js';
@@ -12,20 +11,27 @@ import { Hud } from './hud.js';
 import { Atmosphere } from './atmosphere.js';
 import { NightLights } from './lights.js';
 import { PlanarReflection } from './reflection.js';
+import { collide, zoneName, POIS } from './map.js';
+import { MapUI } from './mapui.js';
 
-const MIN = 80, MAX = 220;
 const { renderer, scene, camera, updateCamera, resize } = createScene();
 renderer.info.autoReset = false;
 const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
-const car = new Car(scene), road = new Road(scene, reflection), city = new City(scene), traffic = new Traffic(scene);
-// Modelos GLB de Blender: se cargan en segundo plano; mientras tanto se ve el modelo procedural (fallback)
-loadModels().then(m => {
-  try { car.useModel(m.hovercar); traffic.useModels(m.traffic_sedan, m.traffic_van); city.useModels(m.street_lamp, m.sign_bracket, m); }
-  catch (e) { console.warn('[models] error integrando GLB', e); }
-});
+// Modelos GLB de Blender: si alguno falla, el mundo/tráfico usan un fallback simple y el auto su modelo procedural
+const models = await loadModels();
+const car = new Car(scene), world = new World(scene, reflection, models), traffic = new Traffic(scene, models);
+try { car.useModel(models.hovercar); } catch (e) { console.warn('[models] error integrando GLB', e); }
+car.setPose(14, 24, 0);   // arranca en la 9 de Julio, mirando al Obelisco
 const lights = new NightLights(scene), atmosphere = new Atmosphere(scene);
 const post = createPost(renderer, scene, camera);
-const input = new Input(), hud = new Hud();
+const hud = new Hud();
+const mapui = new MapUI({
+  onTeleport: p => { car.setPose(p.pose.x, p.pose.z, p.pose.h); mapui.toggle(false); input.locked = false; },
+  onDestination: p => { world.setBeacon(p.bx, p.bz); dest = { ...p }; mapui.toggle(false); input.locked = false; },
+});
+const setMap = open => { input.locked = mapui.toggle(open); };
+const input = new Input({ onMap: () => setMap(), onEsc: () => mapui.open && setMap(false) });
+let dest = null;
 
 // Calidad Alta / Media: ajusta pixel ratio, resolución del reflejo y bloom (se recuerda en localStorage; ?q=media la fuerza)
 const QUALITY = {
@@ -46,34 +52,36 @@ qBtn.addEventListener('click', () => { quality = quality === 'Alta' ? 'Media' : 
 applyQuality();
 addEventListener('resize', () => { resize(); post.resize(); reflection.setSize(); });
 
-let now0 = 0, speed = 120, shake = 0, frames = 0, lastLog = performance.now();
+let now0 = 0, shake = 0, frames = 0, lastLog = performance.now();
 const dbg = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { style: 'position:fixed;top:8px;left:8px;margin:0;color:#8f8;font:12px monospace' }) : null;
 if (dbg) document.body.appendChild(dbg);
 const stats = { reflCalls: 0, fps: 0, sceneCalls: 0, totalCalls: 0, triangles: 0 };
 const timer = new THREE.Timer();
 function frame() {
   timer.update(); const dt = Math.min(timer.getDelta(), 0.05);
-  if (input.up) speed += 50 * dt;
-  if (input.down) speed -= 90 * dt;
-  speed = THREE.MathUtils.clamp(speed, MIN, MAX);
-  const d = input.consumeLane(); if (d) car.changeLane(d);
-  car.update(dt, input.up ? 1 : 0, input.down);
-  city.advance(speed / 3.6 * dt);
-  road.update(city.scroll);
-  lights.update(city.scroll);
-  atmosphere.update(performance.now() / 1000, camera, speed);
-  if (traffic.update(dt, speed, car)) { speed = Math.max(MIN, speed * 0.6); shake = 0.4; }
+  car.update(dt, input, collide);
+  if (traffic.update(dt, car)) shake = 0.3;
+  if (car.bumped > 0.6) shake = Math.max(shake, 0.15);
+  const speed = Math.abs(car.v) * 3.6;
+  world.update(now0 || performance.now() / 1000);
+  lights.update(world, car.x, car.z);
+  const yaw = updateCamera(car, Math.abs(car.v) / 42, dt, collide);
+  atmosphere.update(performance.now() / 1000, camera, speed, yaw);
   shake = Math.max(0, shake - dt);
-  updateCamera(car, (speed - MIN) / (MAX - MIN), dt);
   if (shake) camera.position.add(new THREE.Vector3((Math.random() - .5) * shake, (Math.random() - .5) * shake, 0));
-  hud.setSpeed(speed);
+  hud.setSpeed(speed); hud.setZone(zoneName(car.x, car.z));
+  if (dest) { // destino marcado: distancia en el HUD; se limpia al llegar
+    const dd = Math.hypot(dest.bx - car.x, dest.bz - car.z);
+    if (dd < 12) { world.clearBeacon(); dest = null; hud.setDest(''); } else hud.setDest(`DESTINO · ${dest.name.toUpperCase()} · ${Math.round(dd)} m`);
+  }
   post.grade.uniforms.uTime.value = now0 = performance.now() / 1000;
+  mapui.draw(car, traffic, now0, dest);
 
   frames++;
   const now = performance.now(), perf = now - lastLog > 3000;
   reflection.uniforms.uTime.value = now / 1000;
   if (perf) renderer.info.reset();
-  reflection.render(scene, camera, [road.mesh]); // reflejo planar (0.5x) antes del render principal
+  world.cull(camera.position, 85); reflection.render(scene, camera, [world.flat]); world.cull(camera.position, 210); // reflejo planar (0.5x) antes del render principal
   if (perf) stats.reflCalls = renderer.info.render.calls;
   if (perf) { // medición: draw calls de la escena sola y totales con post-procesado
     renderer.info.reset(); renderer.render(scene, camera);
@@ -88,4 +96,5 @@ function frame() {
   requestAnimationFrame(frame);
 }
 frame();
-window.__game = { get speed() { return speed; }, car, stats, info: renderer.info };
+window.__game = { get speed() { return Math.abs(car.v) * 3.6; }, car, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
+document.getElementById('loading')?.remove();

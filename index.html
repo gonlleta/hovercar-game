@@ -1,9 +1,15 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>Hovercar</title>
+<html lang="es"><head><meta charset="utf-8"><title>Hovercar — Buenos Aires 2077</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,"><link rel="stylesheet" href="/src/style.css"></head>
 <body><canvas id="game"></canvas>
-<div id="hud"><span id="speed">120</span><small>km/h</small></div>
+<div id="hud"><span id="speed">0</span><small>km/h</small></div>
+<div id="zone">MICROCENTRO</div>
+<div id="dest"></div>
+<div id="hint">[M] Mapa</div>
 <button id="quality" type="button" title="Cambiar calidad gráfica">Calidad: Alta</button>
-<div id="help">←/→ o A/D: carril · W/S: acelerar/frenar</div>
+<div id="help">A/D o ←/→: girar · W/S: acelerar/frenar · M: mapa</div>
+<div id="map"><div id="mappanel"><div id="maptitle">MICROCENTRO · BUENOS AIRES <small>[M] / [Esc] cerrar</small></div>
+<canvas id="mapcv"></canvas></div><div id="maplist"></div></div>
+<div id="loading">Cargando Buenos Aires…</div>
 <script type="module" src="/src/main.js"></script></body></html>

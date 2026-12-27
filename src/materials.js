@@ -34,7 +34,7 @@ function patch(mat, { tile = 0, emissive = 0 } = {}) {
 }
 
 let S;
-const sets = () => S || (S = { brick: brickSet(), concrete: concreteSet(), rust: rustSet(), asphalt: asphaltSet(), paint: paintSet(), matte: matteSet(), mech: mechSet() });
+const sets = () => S || (S = { brick: brickSet(), concrete: concreteSet(), rust: rustSet(), asphalt: asphaltSet(), asphaltPlain: asphaltSet(false), paint: paintSet(), matte: matteSet(), mech: mechSet() });
 const cloneSet = (s, rx, ry) => {
   const o = {}; for (const k in s) { o[k] = s[k].clone(); o[k].needsUpdate = true; o[k].repeat.set(rx, ry); }
   return o;
@@ -47,6 +47,8 @@ const unmapped = m => { m.toneMapped = false; return m; }; // los emisivos no se
 export const emissiveMaterial = (k = 1, roughness = 0.4) => unmapped(patch(new THREE.MeshStandardMaterial({ roughness, metalness: 0 }), { emissive: k }));
 export const windowMaterial = () => unmapped(patch(new THREE.MeshStandardMaterial({ roughness: 0.15, metalness: 0.1 }), { emissive: 1.0 }));
 export const sidewalkMaterial = len => new THREE.MeshStandardMaterial({ ...cloneSet(sets().concrete, 0.7, len / 6), roughness: 1, metalness: 0.05 });
+// Hormigón de vereda/mediana con repetición según el tamaño en metros
+export const tiledConcrete = (w, d) => new THREE.MeshStandardMaterial({ ...cloneSet(sets().concrete, w / 6, d / 6), roughness: 1, metalness: 0.05 });
 export const groundMaterial = () => new THREE.MeshStandardMaterial({ color: 0x080a0d, roughness: 0.95, metalness: 0 });
 export function signMaterial(map) {
   return unmapped(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 2.4, roughness: 0.45, metalness: 0.1 }));
@@ -54,9 +56,10 @@ export function signMaterial(map) {
 
 // Asfalto mojado: el tile se desplaza con el avance del auto (offset de las tres texturas) y el shader mezcla
 // la reflexión planar (uniforms de PlanarReflection) usando roughnessMap + normalMap para distorsionar y desenfocar.
-export function asphaltMaterial(roadLen, refl) {
-  const t = cloneSet(sets().asphalt, 1, roadLen / ASPHALT_TILE_LEN);
-  const m = new THREE.MeshStandardMaterial({ ...t, color: new THREE.Color(0.34, 0.35, 0.38), roughness: 0.6, metalness: 0.1, normalScale: new THREE.Vector2(1.2, 1.2) });
+// opts: width (m, repite la textura de 12 m en X), plain (sin rayas pintadas: las dibuja el mapa), tint (Color)
+export function asphaltMaterial(roadLen, refl, { width = 12, plain = false, tint = null } = {}) {
+  const t = cloneSet(plain ? sets().asphaltPlain : sets().asphalt, width / 12, roadLen / ASPHALT_TILE_LEN);
+  const m = new THREE.MeshStandardMaterial({ ...t, color: tint || new THREE.Color(0.34, 0.35, 0.38), roughness: 0.6, metalness: 0.1, normalScale: new THREE.Vector2(1.2, 1.2) });
   m.userData.scrollTextures = [t.map, t.roughnessMap, t.normalMap];
   m.userData.tileLen = ASPHALT_TILE_LEN;
   m.customProgramCacheKey = () => 'wetAsphalt';

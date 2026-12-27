@@ -98,7 +98,7 @@ export function rustSet() {
 
 // Asfalto: 12 m de ancho x 40 m de largo por tile; rayas viales gastadas, grietas, charcos en los surcos y zonas secas/pulidas.
 export const ASPHALT_TILE_LEN = 40;
-export function asphaltSet() {
+export function asphaltSet(marks = true) {
   const W = 512, Hh = 1707, ppm = W / 12, [C, c] = mk(W, Hh), [Rg, r] = mk(W, Hh), [H, h] = mk(W, Hh), rd = R(53);
   c.fillStyle = '#1c1c22'; c.fillRect(0, 0, W, Hh); r.fillStyle = gray(215); r.fillRect(0, 0, W, Hh); h.fillStyle = gray(128); h.fillRect(0, 0, W, Hh);
   speckle(c, W, Hh, 30000, rd, 30, 140, 0.22, 1.5); speckle(h, W, Hh, 30000, rd, 40, 220, 0.35, 1.5);
@@ -117,7 +117,7 @@ export function asphaltSet() {
   }
   // líneas viales gastadas (en canvas aparte para poder desgastarlas)
   const [M, m] = mk(W, Hh), period = Hh / 4;
-  for (const xm of [-3, 0, 3]) for (let k = 0; k < 4; k++) { m.fillStyle = 'rgba(228,230,240,.92)'; m.fillRect((xm + 6) * ppm - 3, 25 + k * period, 6, 4 * ppm); }
+  for (const xm of (marks ? [-3, 0, 3] : [])) for (let k = 0; k < 4; k++) { m.fillStyle = 'rgba(228,230,240,.92)'; m.fillRect((xm + 6) * ppm - 3, 25 + k * period, 6, 4 * ppm); }
   m.globalCompositeOperation = 'destination-out';
   for (let i = 0; i < 2500; i++) { m.fillStyle = `rgba(0,0,0,${0.3 + rd() * 0.7})`; m.fillRect(rd() * W, rd() * Hh, 1 + rd() * 4, 1 + rd() * 8); }
   c.drawImage(M, 0, 0); h.globalAlpha = 0.15; h.drawImage(M, 0, 0); h.globalAlpha = 1;

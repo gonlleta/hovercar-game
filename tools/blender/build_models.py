@@ -188,6 +188,23 @@ def turbine(m, cx, cz, y_rear):
     for k in range(10): box(m, 'metal_dark', (cx, y_rear + 0.16, cz), (0.012, 0.012, 0.36), Matrix.Rotation(k * math.pi / 10, 4, 'Y'))
     torus(m, 'emit_amber', (cx, y_rear + 0.005, cz), 0.248, 0.011, 'Y', 32, 5)             # SÓLO un aro fino emisivo en el borde
 
+
+def add_text(m, mat, txt, loc, size, rot=None, extrude=0.006):
+    """Texto 3D como malla (fuente por defecto de Blender) añadido a la malla del material `mat`."""
+    try:
+        cu = bpy.data.curves.new('t', 'FONT'); cu.body = txt; cu.size = size; cu.extrude = extrude; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'
+        ob = bpy.data.objects.new('t', cu); bpy.context.collection.objects.link(ob)
+        me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+        bm = m.bm(mat); n0 = len(bm.verts); bm.from_mesh(me)
+        vs = list(bm.verts)[n0:]
+        _xf(bm, vs, Matrix.Translation(Vector(loc)) @ (rot if rot else Matrix.Identity(4)))
+        bpy.data.objects.remove(ob); bpy.data.curves.remove(cu)
+    except Exception as e:
+        print('[texto] no se pudo crear', txt, e)
+
+RX90 = Matrix.Rotation(math.pi / 2, 4, 'X')                       # texto legible desde atrás (normal -Y)
+RXF = Matrix.Rotation(math.pi, 4, 'Z') @ RX90                      # texto legible desde el frente (normal +Y)
+
 def hovercar():
     m = Model('hovercar'); mats_common(m)
     m.mat('paint_red', 0x7a0c16, 0.9, 0.25)
@@ -217,6 +234,10 @@ def hovercar():
     # turbinas traseras
     for s in (-1, 1): turbine(m, s * 0.52, 0.40, -2.2)
     box(m, 'black_matte', (0, -2.045, 0.40), (1.55, 0.03, 0.38))                                       # panel trasero oscuro entre turbinas
+    # patente argentina Mercosur (blanca con franja azul superior), 40 x 13 cm
+    m.mat('plate_white', 0xe8e8e4, 0.0, 0.5, bevel=False); m.mat('plate_blue', 0x1b3f9e, 0.0, 0.5, bevel=False); m.mat('plate_text', 0x101214, 0.0, 0.6, bevel=False)
+    box(m, 'plate_white', (0, -2.068, 0.34), (0.40, 0.012, 0.13)); box(m, 'plate_blue', (0, -2.0685, 0.34 + 0.051), (0.40, 0.0125, 0.028))
+    add_text(m, 'plate_text', 'AB 123 CD', (0, -2.0765, 0.322), 0.062, RX90, 0.003)
     box(m, 'emit_tail', (0, -2.075, 0.66), (1.18, 0.02, 0.022))                                          # barra de freno LED fina
     # estabilizadores laterales con hileras de LED ámbar y luz inferior
     for s in (-1, 1):
@@ -341,4 +362,106 @@ def building_c():   # remate: cornisa, parapeto y detalles de azotea
     box(m, 'metal_rust', (3.2, 0.4, 2.0), (1.4, 1.2, 1.4)); cyl(m, 'metal_rust', (-3.5, 0.5, 2.6), 0.04, 0.04, 2.6, 'Z', 6)
     finalize(m, ((6, -12, 3), (0, 0, 0.8)), ground=False)
 
-for f in (hovercar, sedan, van, street_lamp, sign_bracket, building_a, building_b, building_c): f()
+
+def prism(m, mat, secs, cx=0.0, cy=0.0):
+    """Sólido de sección cuadrada: secs = [(z, half_width)] ascendente; el último puede tener half_width ~0 (punta)."""
+    bm = m.bm(mat); rings = []
+    for z, w in secs: rings.append([bm.verts.new((cx + sx * w, cy + sy * w, z)) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    for a, b in zip(rings[:-1], rings[1:]):
+        for k in range(4): bm.faces.new((a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k]))
+    bm.faces.new(rings[0][::-1]); bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+
+def obelisco():
+    """Obelisco de Buenos Aires: 67.5 m, base 6.8 m, fuste que se afina hasta 3.4 m y pirámide superior, plazoleta con escalones."""
+    m = Model('obelisco'); m.mat('stone', 0xb9b5aa, 0.0, 0.85); m.mat('stone_dark', 0x6f6c66, 0.0, 0.9); m.mat('metal_dark', 0x30333b, 1.0, 0.35)
+    m.mat('dark_glass', 0x07090d, 0.8, 0.12, bevel=False); m.mat('emit_window', 0xffc070, 0, 0.5, 0xffc070, 2.5, False); m.mat('emit_spot', 0xdff0ff, 0, 0.4, 0xdff0ff, 4.0, False)
+    for i, (w, h) in enumerate(((7.4, 0.35), (6.4, 0.7), (5.4, 1.05))): box(m, 'stone_dark', (0, 0, h / 2), (w * 2, w * 2, h))   # escalones circulares simplificados
+    prism(m, 'stone', [(1.0, 3.4), (4.0, 3.3), (62.0, 1.7)])                                           # fuste tronco-piramidal
+    prism(m, 'stone', [(62.0, 1.7), (67.5, 0.05)])                                                      # pirámide superior
+    prism(m, 'stone_dark', [(0.9, 3.7), (1.6, 3.7), (1.6, 3.55)])                                       # zócalo
+    for s_, (nx, ny) in enumerate(((0, -1), (1, 0), (0, 1), (-1, 0))):
+        rot = Matrix.Rotation(s_ * math.pi / 2, 4, 'Z')
+        def put(mat, p, sz): box(m, mat, tuple((rot @ Vector(p))[:3]), sz, rot)
+        put('dark_glass', (0, -3.3, 2.6), (1.4, 0.15, 2.4))                                             # puerta base / lápida
+        put('stone_dark', (0, -3.28, 14.0), (1.2, 0.12, 6.0))                                           # panel inscripción
+        for dx in (-0.35, 0.35): put('emit_window', (dx, -1.72, 58.3), (0.3, 0.08, 0.9)) if False else None
+        put('dark_glass', (0, -1.78, 58.0), (0.7, 0.14, 1.2)); put('emit_window', (0, -1.80, 58.0), (0.4, 0.05, 0.9))   # ventanita superior
+        c = rot @ Vector((3.9, -3.9, 0.6)); box(m, 'metal_dark', (c.x, c.y, 0.6), (0.7, 0.7, 0.5)); box(m, 'emit_spot', (c.x, c.y, 0.9), (0.5, 0.5, 0.06))   # reflector
+    finalize(m, ((60, -90, 40), (0, 0, 30)), ground=True)
+
+def facing(m, mat, txt, y, z, size, front=True):
+    add_text(m, mat, txt, (0, y, z), size, RXF if front else RX90, 0.01)
+
+def taxi_roof(m, roof_stations):
+    m.mat('taxi_yellow', 0xf2b705, 0.4, 0.4); m.mat('taxi_sign', 0x101114, 0.2, 0.6); m.mat('emit_libre', 0x30ff7a, 0, 0.4, 0x30ff7a, 3.0, False)
+    hull(m, 'taxi_yellow', roof_stations, n=3.0, scale=(1.08, 1, 1.0))
+    top = max(z[3] for z in roof_stations)
+    box(m, 'taxi_sign', (0, -0.2, top + 0.13), (0.62, 0.22, 0.2))
+    add_text(m, 'emit_libre', 'LIBRE', (0, 0.0 - 0.2 + 0.111, top + 0.13), 0.1, RXF, 0.008)
+    add_text(m, 'emit_libre', 'LIBRE', (0, -0.2 - 0.111, top + 0.13), 0.1, RX90, 0.008)
+
+def hover_taxi():
+    B = [(-2.4, .70, .28, .74), (-2.15, .88, .24, .82), (-1.2, .94, .22, .86), (0.6, .93, .22, .80), (1.7, .88, .23, .64), (2.4, .62, .28, .46)]
+    G = [(-1.35, .64, .80, .92), (-0.8, .70, .78, 1.20), (0.2, .70, .76, 1.22), (0.95, .72, .70, .94), (1.5, .78, .64, .76)]
+    roof = [(-0.75, .52, 1.17, 1.22), (0.2, .52, 1.19, 1.24), (0.55, .52, 1.1, 1.14)]
+    def extra(m): taxi_roof(m, [(-0.75, .52, 1.20, 1.25), (0.2, .52, 1.22, 1.27), (0.55, .52, 1.13, 1.17)])
+    m = vehicle('hover_taxi', 0x0c0c0f, B, [-1.2, 0.55, 1.5], G, [(-1.1, -0.35), (-0.25, 0.4), (0.62, 1.2)], roof, 4.8, 1.15, 1.15, 0.73, 0.4, -2.43, 2.42, extra)
+    finalize(m, ((-5, -7, 3), (0, 0, 0.7)))
+
+def colectivo():
+    m = Model('colectivo_futurista'); mats_common(m)
+    m.mat('livery_blue', 0x1c4fb8, 0.5, 0.35); m.mat('livery_white', 0xe9ecf2, 0.4, 0.4); m.mat('livery_red', 0xd01f2c, 0.4, 0.4)
+    m.mat('emit_tail', 0xff1426, 0, 0.4, 0xff1426, 3.5, False); m.mat('emit_head', 0xcfeaff, 0, 0.4, 0xcfeaff, 3.0, False); m.mat('emit_led', 0xffa51f, 0, 0.4, 0xffa51f, 3.0, False)
+    L = lambda a, b: [(-5.3, 1.05, a, b), (-5.0, 1.25, a, b), (5.0, 1.25, a, b), (5.3, 1.10, a, b)]
+    hull(m, 'livery_blue', L(0.35, 1.30), n=4.5, step=0.7)                         # faldón azul
+    hull(m, 'livery_red', L(1.28, 1.42), n=4.5, step=0.7, scale=(1.004, 1, 1))     # franja roja
+    hull(m, 'livery_white', L(1.40, 3.15), n=4.5, step=0.7)                        # cuerpo blanco
+    for a, b in ((-4.6, -3.0), (-2.7, -1.1), (-0.8, 0.8), (1.1, 2.7), (3.0, 4.7)):  # ventanas con pilares en relieve
+        hull(m, 'glass', L(1.75, 2.85), a, b, n=4.5, step=0.6, scale=(1.006, 1, 1))
+    hull(m, 'glass', [(5.0, 1.2, 1.5, 2.95), (5.3, 1.08, 1.5, 2.9)], n=4.5, step=0.3, scale=(0.97, 1.0, 1.0), dz=0)     # parabrisas
+    hull(m, 'black_matte', [(-5.3, 1.1, 0.25, 0.4), (5.3, 1.1, 0.25, 0.4)], n=4.0, step=2.0)
+    for s in (-1, 1):
+        box(m, 'emit_head', (s * 0.8, 5.33, 0.75), (0.4, 0.03, 0.12)); box(m, 'emit_tail', (s * 0.85, -5.33, 0.85), (0.3, 0.03, 0.4))
+        dots(m, 'emit_led', (s * 1.26, -4.5, 0.6), (s * 1.26, 4.5, 0.6), 18, 0.03)
+    box(m, 'emit_tail', (0, -5.33, 2.6), (1.7, 0.03, 0.05))
+    box(m, 'black_matte', (0, 5.31, 3.0), (1.5, 0.06, 0.42)); add_text(m, 'emit_led', '60', (0, 5.345, 3.0), 0.34, RXF, 0.01)      # cartel LED frontal de línea
+    box(m, 'black_matte', (0, -5.31, 2.9), (1.0, 0.06, 0.32)); add_text(m, 'emit_led', '60', (0, -5.345, 2.9), 0.26, RX90, 0.01)
+    box(m, 'black_matte', (1.265, 0.0, 1.9), (0.02, 0.9, 0.3)); add_text(m, 'emit_led', '60', (1.28, 0.0, 1.9), 0.2, Matrix.Rotation(math.pi / 2, 4, 'Z') @ RX90, 0.01)
+    finalize(m, ((-8, -12, 5), (0, 0, 1.5)))
+
+def boca_subte():
+    m = Model('boca_subte'); mats_common(m)
+    m.mat('metal_green', 0x1d5c46, 0.7, 0.45); m.mat('emit_sign', 0x34e8ff, 0, 0.4, 0x34e8ff, 3.0, False); m.mat('concrete', 0x77797e, 0.0, 0.9, bevel=False)
+    box(m, 'concrete', (0, 0, 0.05), (3.0, 4.4, 0.1))
+    for s in (-1, 1):
+        box(m, 'metal_green', (s * 1.2, 0.0, 1.1), (0.14, 3.8, 2.2))                        # paredes laterales
+        box(m, 'black_matte', (s * 1.2, 0.0, 0.25), (0.18, 3.9, 0.2))
+        for k in range(8): box(m, 'metal_dark', (s * 1.0, -1.7 + k * 0.5, 0.9), (0.03, 0.03, 0.85))   # barandas
+    box(m, 'metal_green', (0, 1.9, 1.2), (2.4, 0.14, 2.4))                                 # frente
+    box(m, 'dark_glass' if False else 'glass', (0, 0.0, 2.35), (2.6, 4.0, 0.08))           # techo de vidrio
+    box(m, 'black_matte', (0, 0.0, 2.45), (2.8, 4.2, 0.06))
+    box(m, 'black_matte', (0, 1.8, 0.7), (1.8, 0.4, 1.4))                                  # hueco de escalera
+    for k in range(5): box(m, 'metal_dark', (0, 1.5 - k * 0.3, 0.2 + k * 0.0), (1.7, 0.05, 0.04))
+    box(m, 'black_matte', (0, 1.95, 2.85), (2.2, 0.18, 0.7)); add_text(m, 'emit_sign', 'SUBTE', (0, 2.05, 2.85), 0.4, RXF, 0.02)
+    box(m, 'black_matte', (0, -1.95, 2.85), (2.2, 0.18, 0.7)); add_text(m, 'emit_sign', 'SUBTE', (0, -2.05, 2.85), 0.4, RX90, 0.02)
+    box(m, 'metal_dark', (0, 1.95, 2.5), (0.12, 0.12, 0.4))
+    finalize(m, ((6, -6, 4), (0, 0, 1.3)))
+
+def parada_metrobus():
+    m = Model('parada_metrobus'); mats_common(m)
+    m.mat('emit_strip', 0x30e6ff, 0, 0.4, 0x30e6ff, 3.0, False); m.mat('emit_red', 0xff2a3a, 0, 0.4, 0xff2a3a, 3.0, False); m.mat('concrete', 0x77797e, 0.0, 0.9, bevel=False)
+    box(m, 'concrete', (0, 0, 0.12), (2.6, 10.0, 0.24))                                    # andén
+    box(m, 'black_matte', (0, 0, 2.85), (2.6, 9.6, 0.12))                                  # techo
+    box(m, 'metal_dark', (0, 0, 2.93), (1.2, 9.0, 0.04))
+    box(m, 'emit_strip', (0, 0, 2.77), (2.2, 9.0, 0.02))                                   # tira LED bajo techo
+    for y in (-4.6, -1.5, 1.5, 4.6):
+        for s in (-1, 1): box(m, 'metal_dark', (s * 1.2, y, 1.55), (0.1, 0.1, 2.6))
+    for s in (-1, 1):
+        for a, b in ((-4.5, -1.7), (1.7, 4.5)): box(m, 'glass', (s * 1.2, (a + b) / 2, 1.5), (0.04, b - a, 1.8))
+    box(m, 'metal_dark', (0, 0, 0.55), (0.5, 6.5, 0.08)); box(m, 'black_matte', (0, 0, 0.35), (0.12, 6.0, 0.3))   # banco
+    box(m, 'black_matte', (0, -4.95, 2.55), (1.8, 0.08, 0.5)); add_text(m, 'emit_red', 'METROBUS', (0, -5.0, 2.55), 0.22, RX90, 0.01)
+    box(m, 'black_matte', (0, 4.95, 2.55), (1.8, 0.08, 0.5)); add_text(m, 'emit_red', 'METROBUS', (0, 5.0, 2.55), 0.22, RXF, 0.01)
+    finalize(m, ((6, -8, 4), (0, 0, 1.3)))
+
+for f in (hovercar, sedan, van, street_lamp, sign_bracket, building_a, building_b, building_c, obelisco, hover_taxi, colectivo, boca_subte, parada_metrobus): f()

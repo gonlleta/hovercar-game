@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { box, cyl, ring, merge, glowColor } from './vehicles.js';
 import { beamGeometry, beamMaterial, beamMatrix } from './beams.js';
 import { paintMaterial, matteMaterial, mechMaterial, vehicleGlowMaterial } from './materials.js';
-export const LANES = [-4.5, -1.5, 1.5, 4.5];
 
 const BODY = new THREE.Color(0.85, 0.9, 1), MATTE = new THREE.Color(0.1, 0.11, 0.14), MECH = new THREE.Color(0.6, 0.62, 0.68);
 
@@ -52,15 +51,19 @@ function buildPlayerModel() {
   return g;
 }
 
+const VMAX = 42, VREV = -11;   // m/s (≈150 km/h adelante)
+
+// Auto del jugador en conducción libre: rumbo θ (adelante = (-sinθ, -cosθ)), velocidad con signo, giro suavizado,
+// inclinación lateral (banking) y colisiones suaves contra manzanas, medianas, Obelisco y bordes del circuito.
 export class Car {
   constructor(scene) {
     this.mesh = new THREE.Group();
     this.model = buildPlayerModel();
     this.mesh.add(this.model);
     this.position = this.mesh.position;
-    this.lane = 1; this.x = LANES[1]; this.vx = 0; this.t = 0;
+    this.x = 0; this.z = 0; this.theta = 0; this.v = 0; this.steer = 0; this.omega = 0; this.t = 0; this.bumped = 0;
     this.light = new THREE.PointLight(0x30e0ff, 18, 16, 2); this.light.position.set(0, 0.6, 0); this.mesh.add(this.light);
-    this.tailLight = new THREE.PointLight(0xff1830, 5, 9, 2); this.tailLight.position.set(0, 0.7, 3.2); this.mesh.add(this.tailLight); // resplandor rojo trasero // luz de la turbina sobre el asfalto
+    this.tailLight = new THREE.PointLight(0xff1830, 5, 9, 2); this.tailLight.position.set(0, 0.7, 3.2); this.mesh.add(this.tailLight); // resplandor rojo trasero
     // faros delanteros y resplandor trasero (conos volumétricos)
     const beam = (color, intensity, ...args) => {
       const b = new THREE.Mesh(beamGeometry, beamMaterial({ color, intensity }));
@@ -69,6 +72,7 @@ export class Car {
     for (const x of [-0.55, 0.55]) beam([0.7, 0.95, 1], 0.14, x, 0.55, -2.3, 0, -0.05, -1, 22, 3.4);
     beam([1, 0.08, 0.12], 0.5, 0, 0.65, 2.1, 0, 0, 1, 5, 2);
     scene.add(this.mesh);
+    this.setPose(0, 0, 0);
   }
   // Reemplaza el modelo procedural por el GLB de Blender (frente -Z, base en y=0, ~4.4 m)
   useModel(root) {
@@ -90,25 +94,50 @@ export class Car {
     this.tailLight.position.set(0, 0.7, 2.4);
     this.glb = true;
   }
-  changeLane(d) { this.lane = Math.max(0, Math.min(LANES.length - 1, this.lane + d)); }
-  update(dt, throttle = 0, braking = false) {
+  setPose(x, z, theta) {
+    this.x = x; this.z = z; this.theta = theta; this.v = 0; this.steer = 0; this.omega = 0;
+    this.mesh.position.set(x, 0.35, z); this.mesh.rotation.y = theta;
+  }
+  get forward() { return [-Math.sin(this.theta), -Math.cos(this.theta)]; }
+  // choque con un vehículo/obstáculo: empuja y quita velocidad según el ángulo de impacto
+  bump(nx, nz, force = 1) {
+    const [fx, fz] = this.forward, along = Math.abs(fx * nx + fz * nz);
+    this.v *= 1 - Math.min(0.75, 0.5 * along * force);
+    this.bumped = Math.max(this.bumped, Math.min(1, Math.abs(this.v) / 15 + 0.2));
+  }
+  // in: {throttle, brake, steer(-1..1, + = izquierda)}; collide(p, r) → normal | null
+  update(dt, input, collide, throttleOn = input.throttle) {
     this.t += dt;
-    const target = LANES[this.lane];
-    this.vx += ((target - this.x) * 60 - this.vx * 12) * dt;
-    this.x += this.vx * dt;
-    this.position.x = this.x;
-    this.position.y = 0.35 + Math.sin(this.t * 3) * 0.06;
-    const roll = -THREE.MathUtils.clamp(this.vx * 0.05, -0.45, 0.45);
+    const brakeOn = input.brake;
+    if (throttleOn) this.v += (this.v < 0 ? 40 : 24 * Math.max(0.12, 1 - this.v / VMAX)) * dt;
+    if (brakeOn) this.v -= (this.v > 0.5 ? 42 : 14) * dt;
+    if (!throttleOn && !brakeOn) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 4 * dt);
+    this.v *= Math.exp(-0.05 * dt);
+    this.v = THREE.MathUtils.clamp(this.v, VREV, VMAX);
+    this.steer += (input.steer - this.steer) * Math.min(1, 7 * dt);
+    const sp = Math.abs(this.v), dir = this.v >= 0 ? 1 : -1;
+    const targetOmega = this.steer * 1.75 * Math.min(1, sp / 7) / (1 + sp / 32) * dir;
+    this.omega += (targetOmega - this.omega) * Math.min(1, 9 * dt);
+    this.theta += this.omega * dt;
+    this.x += -Math.sin(this.theta) * this.v * dt; this.z += -Math.cos(this.theta) * this.v * dt;
+    const p = { x: this.x, z: this.z }, hit = collide(p, 1.5);
+    if (hit) { this.x = p.x; this.z = p.z; this.bump(hit.nx, hit.nz); }
+    this.bumped = Math.max(0, this.bumped - dt * 2.5);
+    this.position.set(this.x, 0.35 + Math.sin(this.t * 3) * 0.06, this.z);
+    this.mesh.rotation.y = this.theta;
+    // banking: se inclina hacia adentro de la curva; leve guiñada visual extra
+    const roll = THREE.MathUtils.clamp(this.omega * 0.2 * Math.min(1, sp / 14), -0.38, 0.38);
     this.model.rotation.z += (roll - this.model.rotation.z) * Math.min(1, dt * 10);
-    this.model.rotation.y = -this.vx * 0.02;
-    const ud = this.model.userData;
+    this.model.rotation.y = -this.omega * 0.05;
+    const braking = brakeOn && this.v > 0.5, ud = this.model.userData;
     this.tailLight.intensity += ((braking ? 16 : 5) - this.tailLight.intensity) * Math.min(1, dt * 12);
+    const thr = throttleOn ? 1 : 0;
     if (this.glb) {
-      if (ud.amber) ud.amber.emissiveIntensity = ud.base.amber * (1 + throttle * 0.8 + Math.sin(this.t * 25) * 0.05);
+      if (ud.amber) ud.amber.emissiveIntensity = ud.base.amber * (1 + thr * 0.8 + Math.sin(this.t * 25) * 0.05);
       if (ud.tail) ud.tail.emissiveIntensity = ud.base.tail * (braking ? 1.8 : 1);
       return;
     }
-    ud.glowM.color.setScalar(1 + throttle * 0.8 + Math.sin(this.t * 25) * 0.05);
+    ud.glowM.color.setScalar(1 + thr * 0.8 + Math.sin(this.t * 25) * 0.05);
     ud.tailM.color.setRGB(braking ? 6 : 3.2, braking ? 0.2 : 0.1, braking ? 0.3 : 0.2);
   }
 }

@@ -1,20 +1,22 @@
+// Teclado: W/↑ acelerar, S/↓ frenar/reversa, A/D o ←/→ girar. M abre/cierra el mapa, Esc lo cierra.
 export class Input {
-  constructor() {
-    this.up = false; this.down = false; this.laneDelta = 0;
+  constructor({ onMap, onEsc } = {}) {
+    this.keys = new Set(); this.locked = false;
+    const norm = e => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
     addEventListener('keydown', e => {
-      const k = e.key.toLowerCase();
-      if (k === 'w') this.up = true;
-      else if (k === 's') this.down = true;
-      else if (!e.repeat && (k === 'arrowleft' || k === 'a')) this.laneDelta -= 1;
-      else if (!e.repeat && (k === 'arrowright' || k === 'd')) this.laneDelta += 1;
-      else if (k === 'arrowup') this.up = true;
-      else if (k === 'arrowdown') this.down = true;
+      const k = norm(e);
+      if (k === 'm' && !e.repeat) { onMap?.(); return; }
+      if (k === 'Escape' && !e.repeat) { onEsc?.(); return; }
+      this.keys.add(k);
+      if (k.startsWith('Arrow')) e.preventDefault();
     });
-    addEventListener('keyup', e => {
-      const k = e.key.toLowerCase();
-      if (k === 'w' || k === 'arrowup') this.up = false;
-      if (k === 's' || k === 'arrowdown') this.down = false;
-    });
+    addEventListener('keyup', e => this.keys.delete(norm(e)));
+    addEventListener('blur', () => this.keys.clear());
   }
-  consumeLane() { const d = Math.sign(this.laneDelta); this.laneDelta = 0; return d; }
+  get throttle() { return !this.locked && (this.keys.has('w') || this.keys.has('ArrowUp')); }
+  get brake() { return !this.locked && (this.keys.has('s') || this.keys.has('ArrowDown')); }
+  get steer() { // + = izquierda
+    if (this.locked) return 0;
+    return ((this.keys.has('a') || this.keys.has('ArrowLeft')) ? 1 : 0) - ((this.keys.has('d') || this.keys.has('ArrowRight')) ? 1 : 0);
+  }
 }

@@ -1,95 +1,118 @@
 import * as THREE from 'three';
-import { LANES } from './car.js';
 import { beamGeometry, beamMaterial, beamMatrix } from './beams.js';
 import { bakeParts } from './models.js';
-import { TRAFFIC_TYPES, litMaterial, glowMaterial } from './vehicles.js';
-const COLORS = [0xff4f6a, 0xffb020, 0x7a5cff, 0x40d080, 0xff7a30, 0x30a0ff].map(c => new THREE.Color(c));
-const COUNT = 15;
+import { buildGraph } from './map.js';
 
-// Tráfico instanciado: por tipo de vehículo hay 2 InstancedMesh (carrocería + brillos).
+const PAINT = [0xff4f6a, 0xffb020, 0x7a5cff, 0x40d080, 0xff7a30, 0x30a0ff].map(c => new THREE.Color(c));
+const UP = new THREE.Vector3(0, 1, 0);
+// tipos de tráfico: modelo, cantidad, pintura teñible, largo medio y círculos de colisión (offsets a lo largo del auto)
+const TYPES = [
+  { model: 'traffic_sedan', n: 7, tint: 'paint', half: 2.5, hit: [0], r: 1.5, vmax: [9, 13] },
+  { model: 'traffic_van', n: 5, tint: 'paint', half: 2.75, hit: [0], r: 1.6, vmax: [8, 11] },
+  { model: 'hover_taxi', n: 7, tint: null, half: 2.55, hit: [0], r: 1.5, vmax: [10, 14] },
+  { model: 'colectivo_futurista', n: 5, tint: null, half: 5.3, hit: [-2.8, 2.8], r: 1.7, vmax: [7, 10] },
+];
+const dang = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+
+// Tráfico instanciado (una InstancedMesh por material de cada modelo) que recorre el grafo de calles con persecución
+// de punto adelantado (pure pursuit): dobla en las esquinas, elige calles al azar y frena detrás de otros autos.
 export class Traffic {
-  constructor(scene) {
-    this.scene = scene;
-    this.types = TRAFFIC_TYPES.map(make => {
-      const { lit, glow } = make();
-      const n = Math.ceil(COUNT / TRAFFIC_TYPES.length);
-      const l = new THREE.InstancedMesh(lit, litMaterial(), n);
-      const g = new THREE.InstancedMesh(glow, glowMaterial(), n);
-      l.setColorAt(0, COLORS[0]);
-      for (const m of [l, g]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
-      return { l, g, parts: [{ im: l }, { im: g }], tint: l, cars: [] };
-    });
-    // focos (primeras COUNT instancias, hacia delante) y resplandor de luces traseras (siguientes COUNT, hacia atrás)
-    this.beams = new THREE.InstancedMesh(beamGeometry, beamMaterial({ intensity: 0.3 }), COUNT * 2);
-    for (let i = 0; i < COUNT; i++) { this.beams.setColorAt(i, new THREE.Color(1, 0.92, 0.75)); this.beams.setColorAt(COUNT + i, new THREE.Color(1, 0.08, 0.12)); }
-    this.beams.frustumCulled = false; scene.add(this.beams);
-    this.cars = [];
-    for (let i = 0; i < COUNT; i++) {
-      const t = this.types[i % this.types.length];
-      const car = { type: t, slot: t.cars.length, x: 0, y: 0.35, z: 0, speed: 0 };
-      t.cars.push(car); this.cars.push(car);
-      this.respawn(car, -80 - i * 35);
-    }
-    this.t = 0;
-  }
-  // Sustituye los vehículos procedurales por los GLB de Blender (sedán y furgoneta), una InstancedMesh por material.
-  useModels(sedan, van) {
-    const roots = [sedan, van];
-    if (!roots.every(Boolean)) return;
-    for (const t of this.types) for (const p of t.parts) { p.im.parent?.remove(p.im); p.im.dispose(); }
-    const n = Math.ceil(COUNT / 2);
-    this.types = roots.map((root, i) => {
-      const parts = bakeParts(root).map(p => {
-        const paint = p.name === 'paint';
-        if (paint) { p.material.color.set(0xffffff); }
-        const im = new THREE.InstancedMesh(p.geometry, p.material, n);
-        if (paint) im.setColorAt(0, COLORS[0]);
-        im.frustumCulled = false; im.count = 0; this.scene.add(im);
-        return { im, paint };
+  constructor(scene, models) {
+    this.edges = buildGraph(); this.cars = []; this.t = 0;
+    const total = TYPES.reduce((a, t) => a + t.n, 0);
+    this.types = TYPES.map(def => {
+      const root = models[def.model];
+      let parts;
+      if (root) parts = bakeParts(root);
+      else { // fallback mientras no hay GLB: caja simple
+        const g = new THREE.BoxGeometry(2, 1, def.half * 2).translate(0, 0.6, 0);
+        parts = [{ name: 'paint', geometry: g, material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.6 }) }];
+      }
+      const meshes = parts.map(p => {
+        const tinted = def.tint && p.name === def.tint;
+        if (tinted) p.material.color.set(0xffffff);
+        const im = new THREE.InstancedMesh(p.geometry, p.material, def.n);
+        if (tinted) for (let i = 0; i < def.n; i++) im.setColorAt(i, PAINT[i % PAINT.length]);
+        im.frustumCulled = false; scene.add(im);
+        return im;
       });
-      return { parts, tint: parts.find(p => p.paint)?.im, half: i ? 2.65 : 2.4, cars: [] };
+      return { def, meshes, cars: [] };
     });
-    this.cars = [];
-    for (let i = 0; i < COUNT; i++) {
-      const t = this.types[i % 2];
-      const car = { type: t, slot: t.cars.length, x: 0, y: 0.35, z: 0, speed: 0 };
-      t.cars.push(car); this.cars.push(car);
-      this.respawn(car, -80 - i * 35);
+    this.beams = new THREE.InstancedMesh(beamGeometry, beamMaterial({ intensity: 0.3 }), total * 2);
+    for (let i = 0; i < total; i++) { this.beams.setColorAt(i, new THREE.Color(1, 0.92, 0.75)); this.beams.setColorAt(total + i, new THREE.Color(1, 0.08, 0.12)); }
+    this.beams.frustumCulled = false; scene.add(this.beams); this.total = total;
+    let k = 0;
+    for (const ty of this.types) for (let i = 0; i < ty.def.n; i++) {
+      const c = { ty, slot: i, k: k++, x: 0, z: 0, th: 0, v: 0, vmax: 0, edge: null, next: null, lane: 0, stuck: 0, free: 0 };
+      ty.cars.push(c); this.cars.push(c); this.spawn(c, k);
     }
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1);
   }
-  respawn(c, z) {
-    for (let tries = 0; tries < 10; tries++) {
-      const x = LANES[(Math.random() * LANES.length) | 0];
-      const zz = z - Math.random() * 60;
-      c.x = x; c.z = zz;
-      if (!this.cars.some(o => o !== c && Math.abs(o.x - x) < 1 && Math.abs(o.z - zz) < 25)) break;
-    }
-    c.speed = 60 + Math.random() * 15; // km/h, siempre menor al mínimo del jugador
-    if (c.type.tint) {
-      c.type.tint.setColorAt(c.slot, COLORS[(Math.random() * COLORS.length) | 0]);
-      c.type.tint.instanceColor.needsUpdate = true;
-    }
+  pick(e) { return e.next[(Math.random() * e.next.length) | 0]; }
+  spawn(c, k) {
+    const e = this.edges[(k * 5 + 3) % this.edges.length];
+    c.edge = e; c.next = this.pick(e); c.lane = (Math.random() * 2) | 0;
+    const s = e.len * (0.1 + 0.8 * Math.random()), off = e.lanes[c.lane % e.lanes.length];
+    c.x = e.ax + e.dx * s + e.rx * off; c.z = e.az + e.dz * s + e.rz * off;
+    c.th = Math.atan2(-e.dx, -e.dz);
+    const [a, b] = c.ty.def.vmax; c.vmax = a + Math.random() * (b - a); c.v = c.vmax * 0.6;
   }
-  // devuelve true si hubo colisión
-  update(dt, playerKmh, player) {
+  update(dt, player) {
     this.t += dt;
     let hit = false;
-    const m = new THREE.Matrix4();
-    for (let k = 0; k < this.cars.length; k++) {
-      const c = this.cars[k];
-      c.z += (playerKmh - c.speed) / 3.6 * dt;
-      if (Math.abs(c.z) < 4 && Math.abs(c.x - player.position.x) < 1.8) { hit = true; this.respawn(c, -300); }
-      else if (c.z > 20) this.respawn(c, -300);
-      m.makeTranslation(c.x, 0.35 + Math.sin(this.t * 3 + c.slot) * 0.05, c.z);
-      for (const p of c.type.parts) p.im.setMatrixAt(c.slot, m);
-      const h = c.type.half || 2.3;
-      this.beams.setMatrixAt(k, beamMatrix(c.x, 0.55, c.z - h, 0, -0.06, -1, 15, 3));
-      this.beams.setMatrixAt(COUNT + k, beamMatrix(c.x, 0.6, c.z + h + 0.1, 0, 0, 1, 5, 1.5));
+    const LOOK = 9, cars = this.cars, total = this.total;
+    for (const c of cars) {
+      let e = c.edge, s = (c.x - e.ax) * e.dx + (c.z - e.az) * e.dz;
+      if (s > e.len) { // llegó al nodo: pasa a la arista siguiente
+        c.edge = e = c.next; c.next = this.pick(e); c.lane = (Math.random() * 2) | 0;
+        s = (c.x - e.ax) * e.dx + (c.z - e.az) * e.dz;
+      }
+      const off = e.lanes[c.lane % e.lanes.length], tt = s + LOOK;
+      let tx, tz;
+      if (tt <= e.len || !c.next) { tx = e.ax + e.dx * tt + e.rx * off; tz = e.az + e.dz * tt + e.rz * off; }
+      else {
+        const n = c.next, o2 = n.lanes[c.lane % n.lanes.length], t2 = tt - e.len;
+        tx = n.ax + n.dx * t2 + n.rx * o2; tz = n.az + n.dz * t2 + n.rz * o2;
+      }
+      const want = Math.atan2(-(tx - c.x), -(tz - c.z)), diff = dang(want, c.th);
+      c.th += THREE.MathUtils.clamp(diff, -1.9 * dt, 1.9 * dt);
+      // velocidad: más lenta en curvas y frenando detrás de otros vehículos / del jugador
+      let target = c.vmax * (Math.abs(diff) > 0.35 ? 0.55 : 1);
+      const fx = -Math.sin(c.th), fz = -Math.cos(c.th);
+      if (c.free <= 0) {
+        const check = (ox, oz) => {
+          const dx = ox - c.x, dz = oz - c.z, ahead = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
+          if (ahead > 1 && ahead < 16 && lat < 2.8) target = Math.min(target, c.vmax * Math.max(0, (ahead - 6.5) / 9.5));
+        };
+        for (const o of cars) if (o !== c) check(o.x, o.z);
+        check(player.x, player.z);
+      } else c.free -= dt;
+      c.v += (target - c.v) * Math.min(1, 2.2 * dt);
+      c.stuck = c.v < 0.4 ? c.stuck + dt : 0;
+      if (c.stuck > 3) { c.free = 2.5; c.stuck = 0; }
+      c.x += fx * c.v * dt; c.z += fz * c.v * dt;
     }
+    // colisión jugador ↔ tráfico (círculos): empuja al jugador y lo frena
+    for (const c of cars) for (const off of c.ty.def.hit) {
+      const fx = -Math.sin(c.th), fz = -Math.cos(c.th), cx = c.x + fx * off, cz = c.z + fz * off;
+      const dx = player.x - cx, dz = player.z - cz, d = Math.hypot(dx, dz), R = 1.5 + c.ty.def.r;
+      if (d < R && d > 1e-4) {
+        const nx = dx / d, nz = dz / d;
+        player.x += nx * (R - d); player.z += nz * (R - d); player.bump(nx, nz, 1.2); hit = true;
+        c.v *= 0.6;
+      }
+    }
+    const m = this._m, q = this._q, p = this._p, S = this._s;
+    for (const c of cars) {
+      q.setFromAxisAngle(UP, c.th);
+      m.compose(p.set(c.x, 0.35 + Math.sin(this.t * 3 + c.k) * 0.05, c.z), q, S);
+      for (const im of c.ty.meshes) im.setMatrixAt(c.slot, m);
+      const h = c.ty.def.half, fx = -Math.sin(c.th), fz = -Math.cos(c.th);
+      this.beams.setMatrixAt(c.k, beamMatrix(c.x + fx * h, 0.55, c.z + fz * h, fx, -0.06, fz, 15, 3));
+      this.beams.setMatrixAt(total + c.k, beamMatrix(c.x - fx * (h + 0.1), 0.6, c.z - fz * (h + 0.1), -fx, 0, -fz, 5, 1.5));
+    }
+    for (const ty of this.types) for (const im of ty.meshes) im.instanceMatrix.needsUpdate = true;
     this.beams.instanceMatrix.needsUpdate = true;
-    for (const t of this.types) {
-      for (const p of t.parts) { p.im.count = t.cars.length; p.im.instanceMatrix.needsUpdate = true; }
-    }
     return hit;
   }
 }
