@@ -5,6 +5,8 @@ export function createScene() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; // lo aplica OutputPass al final del composer
+  renderer.toneMappingExposure = Number(new URLSearchParams(location.search).get('exposure') ?? 1.3);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(FOG_COLOR); // el horizonte se funde con la niebla
   scene.fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);

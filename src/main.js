@@ -20,9 +20,27 @@ const car = new Car(scene), road = new Road(scene, reflection), city = new City(
 const lights = new NightLights(scene), atmosphere = new Atmosphere(scene);
 const post = createPost(renderer, scene, camera);
 const input = new Input(), hud = new Hud();
+
+// Calidad Alta / Media: ajusta pixel ratio, resolución del reflejo y bloom (se recuerda en localStorage; ?q=media la fuerza)
+const QUALITY = {
+  Alta: { dpr: 1.5, reflect: 0.5, bloom: 1, label: 'Calidad: Alta' },
+  Media: { dpr: 1, reflect: 0.33, bloom: 0.8, label: 'Calidad: Media' },
+};
+const qBtn = document.getElementById('quality');
+let quality = new URLSearchParams(location.search).get('q') === 'media' ? 'Media' : (localStorage.getItem('quality') || 'Alta');
+function applyQuality() {
+  const q = QUALITY[quality] || QUALITY.Alta;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, q.dpr));
+  reflection.scale = q.reflect;
+  post.bloom.strength = post.baseBloom.strength * q.bloom;
+  qBtn.textContent = q.label; localStorage.setItem('quality', quality);
+  resize(); post.resize(); reflection.setSize();
+}
+qBtn.addEventListener('click', () => { quality = quality === 'Alta' ? 'Media' : 'Alta'; applyQuality(); qBtn.blur(); });
+applyQuality();
 addEventListener('resize', () => { resize(); post.resize(); reflection.setSize(); });
 
-let speed = 120, shake = 0, frames = 0, lastLog = performance.now();
+let now0 = 0, speed = 120, shake = 0, frames = 0, lastLog = performance.now();
 const dbg = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { style: 'position:fixed;top:8px;left:8px;margin:0;color:#8f8;font:12px monospace' }) : null;
 if (dbg) document.body.appendChild(dbg);
 const stats = { reflCalls: 0, fps: 0, sceneCalls: 0, totalCalls: 0, triangles: 0 };
@@ -43,6 +61,7 @@ function frame() {
   updateCamera(car, (speed - MIN) / (MAX - MIN), dt);
   if (shake) camera.position.add(new THREE.Vector3((Math.random() - .5) * shake, (Math.random() - .5) * shake, 0));
   hud.setSpeed(speed);
+  post.grade.uniforms.uTime.value = now0 = performance.now() / 1000;
 
   frames++;
   const now = performance.now(), perf = now - lastLog > 3000;
@@ -57,7 +76,7 @@ function frame() {
     renderer.info.reset(); post.composer.render();
     stats.totalCalls = renderer.info.render.calls;
     console.info(`[perf] fps=${stats.fps} reflectionDrawCalls=${stats.reflCalls} sceneDrawCalls=${stats.sceneCalls} totalDrawCalls(con post)=${stats.totalCalls} triangles=${stats.triangles}`);
-    if (dbg) dbg.textContent = `fps ${stats.fps}\nbloom s/r/t ${post.bloom.strength}/${post.bloom.radius}/${post.bloom.threshold}\nreflection draw calls ${stats.reflCalls} (target ${reflection.target.width}x${reflection.target.height}, dpr ${renderer.getPixelRatio()})\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}\nprogramas ${renderer.info.programs.length} texturas ${renderer.info.memory.textures}\nwarnings/errores: ${logs.length}${logs.slice(0, 6).map(l => '\n' + l).join('')}`;
+    if (dbg) dbg.textContent = `fps ${stats.fps}\nexposición ${renderer.toneMappingExposure} · calidad ${quality}\nbloom s/r/t ${post.bloom.strength}/${post.bloom.radius}/${post.bloom.threshold}\nreflection draw calls ${stats.reflCalls} (target ${reflection.target.width}x${reflection.target.height}, dpr ${renderer.getPixelRatio()})\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}\nprogramas ${renderer.info.programs.length} texturas ${renderer.info.memory.textures}\nwarnings/errores: ${logs.length}${logs.slice(0, 6).map(l => '\n' + l).join('')}`;
     frames = 0; lastLog = now;
   } else post.composer.render();
   requestAnimationFrame(frame);

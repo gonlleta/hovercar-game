@@ -3,9 +3,11 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { GradingShader } from './grading.js';
 
-// Calibración: threshold 1.5 sobre el buffer HDR => sólo brillan valores emisivos muy altos (>1.5: neón, ventanas, turbinas, luces);
-// asfalto, edificios y reflejos tenues quedan por debajo y no se "queman". Ajustable con ?bloom=strength,radius,threshold
+// Cadena: RenderPass (HDR) -> UnrealBloomPass -> OutputPass (ACES Filmic + sRGB) -> ShaderPass de color grading.
+// Bloom: threshold 1.5 sobre el buffer HDR => sólo brillan valores emisivos muy altos; ajustable con ?bloom=strength,radius,threshold
 const [S, R, T] = (new URLSearchParams(location.search).get('bloom') || '0.6,0.35,1.5').split(',').map(Number);
 export function createPost(renderer, scene, camera) {
   const composer = new EffectComposer(renderer);
@@ -13,5 +15,11 @@ export function createPost(renderer, scene, camera) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), S, R, T);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  return { composer, bloom, resize() { composer.setSize(innerWidth, innerHeight); } };
+  const grade = new ShaderPass(GradingShader);
+  composer.addPass(grade);
+  const resize = () => {
+    composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight);
+    const s = renderer.getDrawingBufferSize(new THREE.Vector2()); grade.uniforms.uRes.value = [s.x, s.y];
+  };
+  return { composer, bloom, grade, resize, baseBloom: { strength: S, radius: R } };
 }

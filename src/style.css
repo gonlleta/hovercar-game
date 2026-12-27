@@ -4,3 +4,5 @@ html,body{margin:0;height:100%;overflow:hidden;background:#05060f;font-family:In
 #speed{font-size:56px;font-weight:300;letter-spacing:-1px;font-variant-numeric:tabular-nums}
 #hud small{font-size:18px;font-weight:300;opacity:.8}
 #help{position:fixed;right:20px;bottom:20px;color:#fff;opacity:.45;font-size:13px}
+#quality{position:fixed;top:16px;right:18px;background:rgba(10,14,22,.35);color:#fff;opacity:.55;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 14px;font:300 13px Inter,"Helvetica Neue",Arial,sans-serif;letter-spacing:.3px;cursor:pointer;backdrop-filter:blur(4px)}
+#quality:hover{opacity:.95}
