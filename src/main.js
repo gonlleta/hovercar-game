@@ -1,3 +1,4 @@
+import { logs } from './debuglog.js';
 import * as THREE from 'three';
 import { createScene } from './scene.js';
 import { Car } from './car.js';
@@ -20,9 +21,9 @@ let speed = 120, shake = 0, frames = 0, lastLog = performance.now();
 const dbg = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { style: 'position:fixed;top:8px;left:8px;margin:0;color:#8f8;font:12px monospace' }) : null;
 if (dbg) document.body.appendChild(dbg);
 const stats = { fps: 0, sceneCalls: 0, totalCalls: 0, triangles: 0 };
-const clock = new THREE.Clock();
+const timer = new THREE.Timer();
 function frame() {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  timer.update(); const dt = Math.min(timer.getDelta(), 0.05);
   if (input.up) speed += 50 * dt;
   if (input.down) speed -= 90 * dt;
   speed = THREE.MathUtils.clamp(speed, MIN, MAX);
@@ -45,7 +46,7 @@ function frame() {
     renderer.info.reset(); post.composer.render();
     stats.totalCalls = renderer.info.render.calls;
     console.info(`[perf] fps=${stats.fps} sceneDrawCalls=${stats.sceneCalls} totalDrawCalls(con post)=${stats.totalCalls} triangles=${stats.triangles}`);
-    if (dbg) dbg.textContent = `fps ${stats.fps}\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}`;
+    if (dbg) dbg.textContent = `fps ${stats.fps}\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}\nprogramas ${renderer.info.programs.length} texturas ${renderer.info.memory.textures}\nwarnings/errores: ${logs.length}${logs.slice(0, 6).map(l => '\n' + l).join('')}`;
     frames = 0; lastLog = now;
   } else post.composer.render();
   requestAnimationFrame(frame);

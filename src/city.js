@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ROAD_W } from './road.js';
+import { brickMaterial, concreteMaterial, rustMaterial, emissiveMaterial, windowMaterial, signMaterial } from './materials.js';
 
 const L = 50, S = 10;            // longitud de segmento y cantidad de segmentos en el anillo
 const REBASE = 400;              // segmentos tras los cuales se reinicia el scroll (evita pérdida de precisión)
@@ -59,17 +60,14 @@ export class City {
     this.scroll = 0; this.gBase = 0;
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
     const unitCyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
-    const lit = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.2 });
-    this.boxLit = new Layer(unitBox, lit, 64);                                   // edificios, cornisas, aires, brazos
-    this.cylLit = new Layer(unitCyl, lit, 24);                                   // tuberías y postes
-    this.boxBasic = new Layer(unitBox, new THREE.MeshBasicMaterial(), 64);      // lámparas y cables
-    this.windows = new Layer(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial(), 450); // ventanas
-    this.signs = SIGNS.map((t, i) => {
-      const m = new THREE.MeshBasicMaterial({ map: signTexture(t, SIGN_COLORS[i]), toneMapped: false });
-      m.color.setScalar(1.4);
-      return new Layer(new THREE.PlaneGeometry(2.2, 6.6), m, 3, false);
-    });
-    this.layers = [this.boxLit, this.cylLit, this.boxBasic, this.windows, ...this.signs];
+    this.brick = new Layer(unitBox, brickMaterial(), 16);                        // edificios de ladrillo
+    this.conc = new Layer(unitBox, concreteMaterial(), 32);                      // edificios de hormigón + cornisas
+    this.misc = new Layer(unitBox, rustMaterial(), 32);                          // aires acondicionados y brazos (metal oxidado)
+    this.cylLit = new Layer(unitCyl, rustMaterial(), 24);                        // tuberías y postes
+    this.boxBasic = new Layer(unitBox, emissiveMaterial(1, 0.5), 64);            // lámparas y cables
+    this.windows = new Layer(new THREE.PlaneGeometry(1, 1), windowMaterial(), 450);
+    this.signs = SIGNS.map((t, i) => new Layer(new THREE.PlaneGeometry(2.2, 6.6), signMaterial(signTexture(t, SIGN_COLORS[i])), 3, false));
+    this.layers = [this.brick, this.conc, this.misc, this.cylLit, this.boxBasic, this.windows, ...this.signs];
     for (const l of this.layers) this.group.add(l.mesh);
     this.g = Array.from({ length: S }, (_, i) => i - 1);
     for (let i = 0; i < S; i++) this.regen(i);
@@ -91,7 +89,7 @@ export class City {
     const g = this.g[slot], z0 = -g * L;
     const r = rng((g + this.gBase) * 374761393 + 1013904223);
     for (const l of this.layers) l.begin(slot);
-    const { boxLit, cylLit, boxBasic, windows } = this;
+    const { brick, conc, misc, cylLit, boxBasic, windows } = this;
 
     for (const side of [-1, 1]) {
       const ry = -side * Math.PI / 2; // orienta planos hacia la avenida
@@ -101,15 +99,15 @@ export class City {
         const xin = side * (ROAD_W / 2 + 5 + r() * 2.5);
         const h = 12 + Math.pow(r(), 1.6) * 55;
         const cx = xin + side * dx / 2;
-        const col = hsl(0.58 + r() * 0.25, 0.3 + r() * 0.2, 0.1 + r() * 0.08);
-        const cornice = col.clone().multiplyScalar(1.8);
-        boxLit.add(mat(cx, h / 2, zc, dx, h, dz), col);
-        boxLit.add(mat(cx, h + 0.3, zc, dx + 0.6, 0.6, dz + 0.6), cornice);
+        const col = hsl(0.55 + r() * 0.3, 0.1 + r() * 0.12, 0.6 + r() * 0.3);
+        const body = r() < 0.5 ? brick : conc, cornice = new THREE.Color(0.7, 0.7, 0.75);
+        body.add(mat(cx, h / 2, zc, dx, h, dz), col);
+        conc.add(mat(cx, h + 0.3, zc, dx + 0.6, 0.6, dz + 0.6), cornice);
         if (r() > 0.45) { // remate escalonado
           const h2 = 4 + r() * 14, dx2 = dx * 0.6, dz2 = dz * 0.8;
           const cx2 = xin + side * (dx - dx2 / 2 - 0.5);
-          boxLit.add(mat(cx2, h + 0.6 + h2 / 2, zc, dx2, h2, dz2), col);
-          boxLit.add(mat(cx2, h + 0.6 + h2 + 0.3, zc, dx2 + 0.6, 0.6, dz2 + 0.6), cornice);
+          body.add(mat(cx2, h + 0.6 + h2 / 2, zc, dx2, h2, dz2), col);
+          conc.add(mat(cx2, h + 0.6 + h2 + 0.3, zc, dx2 + 0.6, 0.6, dz2 + 0.6), cornice);
         }
         // ventanas en grilla sobre la fachada que da a la avenida
         const cols = Math.max(2, Math.floor(dz / 2.7)), rows = Math.min(14, Math.floor((h - 3) / 3.4)), sp = dz / cols;
@@ -121,7 +119,7 @@ export class City {
         // aires acondicionados
         const nAc = 1 + ((r() * 3) | 0);
         for (let a = 0; a < nAc; a++)
-          boxLit.add(mat(xin - side * 0.45, 4 + r() * (h - 6), zc + (r() - 0.5) * (dz - 2), 0.9, 0.6, 1.3), new THREE.Color(0.35, 0.37, 0.42));
+          misc.add(mat(xin - side * 0.45, 4 + r() * (h - 6), zc + (r() - 0.5) * (dz - 2), 0.9, 0.6, 1.3), new THREE.Color(0.35, 0.37, 0.42));
         // tuberías verticales
         for (const e of [-1, 1])
           cylLit.add(mat(xin - side * 0.2, h / 2, zc + e * (dz / 2 - 0.4), 0.22, h, 0.22), new THREE.Color(0.3, 0.17, 0.12));
@@ -137,7 +135,7 @@ export class City {
       for (let j = 0; j < 2; j++) {
         const pz = z0 - 12.5 - j * 25;
         cylLit.add(mat(px, 4.5, pz, 0.25, 9, 0.25), new THREE.Color(0.2, 0.2, 0.26));
-        boxLit.add(mat(px - side * 0.9, 9, pz, 1.8, 0.15, 0.15), new THREE.Color(0.2, 0.2, 0.26));
+        misc.add(mat(px - side * 0.9, 9, pz, 1.8, 0.15, 0.15), new THREE.Color(0.2, 0.2, 0.26));
         boxBasic.add(mat(px - side * 1.7, 8.9, pz, 0.9, 0.15, 0.5), new THREE.Color(2.4, 1.9, 1.2));
         for (const o of [-0.35, 0.35]) // dos hilos hasta el poste siguiente
           this.cable(boxBasic, new THREE.Vector3(px + o, 8.4, pz), new THREE.Vector3(px + o, 8.4, pz - 25), 0.6);

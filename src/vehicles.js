@@ -18,8 +18,7 @@ export const ring = (R, r, pos, color, rot = [0, 0, 0]) => finish(new THREE.Toru
 export const merge = list => mergeGeometries(list);
 export const glowColor = (hex, k) => new THREE.Color(hex).multiplyScalar(k);
 
-export const litMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.3 });
-export const glowMaterial = () => new THREE.MeshBasicMaterial({ vertexColors: true });
+export { paintMaterial as litMaterial, vehicleGlowMaterial as glowMaterial } from './materials.js';
 
 const DARK = new THREE.Color(0.03, 0.04, 0.09);
 const WHITE = new THREE.Color(1, 1, 1);

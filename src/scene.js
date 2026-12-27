@@ -8,7 +8,19 @@ export function createScene() {
   const sky = new THREE.Color(0x120a2a);
   scene.background = sky;
   scene.fog = new THREE.Fog(0x1a0e3a, 60, 330);
-  scene.add(new THREE.HemisphereLight(0x8f7bff, 0x1a1030, 0.9));
+  scene.add(new THREE.HemisphereLight(0x8f7bff, 0x1a1030, 0.5));
+  // Entorno procedural (IBL) con tiras neón para que metales y charcos tengan algo que reflejar
+  const env = new THREE.Scene(); env.background = new THREE.Color(0x0a0618);
+  const strip = (c, w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c })); m.position.set(x, y, z); env.add(m); };
+  strip(new THREE.Color(6, 1.2, 4.5), 40, 0.6, 0.6, 0, 14, -20);
+  strip(new THREE.Color(1, 4.5, 6), 0.6, 30, 0.6, -18, 6, 0);
+  strip(new THREE.Color(6, 3.5, 1), 0.6, 30, 0.6, 18, 6, 6);
+  strip(new THREE.Color(3, 3, 5), 30, 0.4, 0.4, 0, 20, 10);
+  strip(new THREE.Color(1.2, 0.5, 3), 40, 6, 0.6, 0, 3, -30);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(env, 0.04).texture;
+  scene.environmentIntensity = 0.9;
+  pmrem.dispose();
   const sun = new THREE.DirectionalLight(0xff8ac8, 0.8);
   sun.position.set(-20, 30, -40); scene.add(sun);
   const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 500);
