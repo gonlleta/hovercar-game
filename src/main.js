@@ -8,6 +8,7 @@ import { Traffic } from './traffic.js';
 import { createPost } from './postprocessing.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
+import { NightLights } from './lights.js';
 import { PlanarReflection } from './reflection.js';
 
 const MIN = 80, MAX = 220;
@@ -15,6 +16,7 @@ const { renderer, scene, camera, updateCamera, resize } = createScene();
 renderer.info.autoReset = false;
 const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
 const car = new Car(scene), road = new Road(scene, reflection), city = new City(scene), traffic = new Traffic(scene);
+const lights = new NightLights(scene);
 const post = createPost(renderer, scene, camera);
 const input = new Input(), hud = new Hud();
 addEventListener('resize', () => { resize(); post.resize(); reflection.setSize(); });
@@ -33,6 +35,7 @@ function frame() {
   car.update(dt, input.up ? 1 : 0, input.down);
   city.advance(speed / 3.6 * dt);
   road.update(city.scroll);
+  lights.update(city.scroll);
   if (traffic.update(dt, speed, car)) { speed = Math.max(MIN, speed * 0.6); shake = 0.4; }
   shake = Math.max(0, shake - dt);
   updateCamera(car, (speed - MIN) / (MAX - MIN), dt);
@@ -52,7 +55,7 @@ function frame() {
     renderer.info.reset(); post.composer.render();
     stats.totalCalls = renderer.info.render.calls;
     console.info(`[perf] fps=${stats.fps} reflectionDrawCalls=${stats.reflCalls} sceneDrawCalls=${stats.sceneCalls} totalDrawCalls(con post)=${stats.totalCalls} triangles=${stats.triangles}`);
-    if (dbg) dbg.textContent = `fps ${stats.fps}\nreflection draw calls ${stats.reflCalls} (target ${reflection.target.width}x${reflection.target.height}, dpr ${renderer.getPixelRatio()})\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}\nprogramas ${renderer.info.programs.length} texturas ${renderer.info.memory.textures}\nwarnings/errores: ${logs.length}${logs.slice(0, 6).map(l => '\n' + l).join('')}`;
+    if (dbg) dbg.textContent = `fps ${stats.fps}\nbloom s/r/t ${post.bloom.strength}/${post.bloom.radius}/${post.bloom.threshold}\nreflection draw calls ${stats.reflCalls} (target ${reflection.target.width}x${reflection.target.height}, dpr ${renderer.getPixelRatio()})\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}\nprogramas ${renderer.info.programs.length} texturas ${renderer.info.memory.textures}\nwarnings/errores: ${logs.length}${logs.slice(0, 6).map(l => '\n' + l).join('')}`;
     frames = 0; lastLog = now;
   } else post.composer.render();
   requestAnimationFrame(frame);

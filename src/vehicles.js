@@ -34,7 +34,7 @@ export const TRAFFIC_TYPES = [
     ]),
     glow: merge([
       box(1.5, 0.06, 3.4, [0, 0.2, 0], glowColor(0xff3090, 1.8)),
-      box(1.4, 0.08, 0.05, [0, 0.62, 2.02], glowColor(0xff1030, 2.6)),
+      box(1.4, 0.08, 0.05, [0, 0.62, 2.02], glowColor(0xff1030, 3.6)),
     ]),
   }),
   () => ({ // furgoneta
@@ -45,8 +45,8 @@ export const TRAFFIC_TYPES = [
     ]),
     glow: merge([
       box(1.7, 0.06, 4, [0, 0.25, 0], glowColor(0x30e0ff, 1.8)),
-      box(0.1, 0.5, 0.05, [-0.9, 0.8, 2.42], glowColor(0xff1030, 2.6)),
-      box(0.1, 0.5, 0.05, [0.9, 0.8, 2.42], glowColor(0xff1030, 2.6)),
+      box(0.1, 0.5, 0.05, [-0.9, 0.8, 2.42], glowColor(0xff1030, 3.6)),
+      box(0.1, 0.5, 0.05, [0.9, 0.8, 2.42], glowColor(0xff1030, 3.6)),
     ]),
   }),
   () => ({ // cápsula con turbina
@@ -57,7 +57,7 @@ export const TRAFFIC_TYPES = [
     ]),
     glow: merge([
       ring(0.33, 0.05, [0, 0.55, 1.97], glowColor(0xffa030, 2.2)),
-      box(0.9, 0.07, 0.05, [0, 0.95, 1.62], glowColor(0xff1030, 2.6)),
+      box(0.9, 0.07, 0.05, [0, 0.95, 1.62], glowColor(0xff1030, 3.6)),
       box(1.0, 0.05, 2.8, [0, 0.25, 0], glowColor(0x8a5cff, 1.8)),
     ]),
   }),

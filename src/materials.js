@@ -43,12 +43,13 @@ const cloneSet = (s, rx, ry) => {
 export const brickMaterial = () => patch(new THREE.MeshStandardMaterial({ ...sets().brick, roughness: 1, metalness: 0.05, normalScale: new THREE.Vector2(1.3, 1.3) }), { tile: 4 });
 export const concreteMaterial = () => patch(new THREE.MeshStandardMaterial({ ...sets().concrete, roughness: 1, metalness: 0.05 }), { tile: 6 });
 export const rustMaterial = () => patch(new THREE.MeshStandardMaterial({ ...sets().rust, roughness: 1, metalness: 0.6 }), { tile: 3 });
-export const emissiveMaterial = (k = 1, roughness = 0.4) => patch(new THREE.MeshStandardMaterial({ roughness, metalness: 0 }), { emissive: k });
-export const windowMaterial = () => patch(new THREE.MeshStandardMaterial({ roughness: 0.15, metalness: 0.1 }), { emissive: 0.9 });
+const unmapped = m => { m.toneMapped = false; return m; }; // los emisivos no se comprimen por tone mapping: conservan valores HDR para el bloom
+export const emissiveMaterial = (k = 1, roughness = 0.4) => unmapped(patch(new THREE.MeshStandardMaterial({ roughness, metalness: 0 }), { emissive: k }));
+export const windowMaterial = () => unmapped(patch(new THREE.MeshStandardMaterial({ roughness: 0.15, metalness: 0.1 }), { emissive: 1.0 }));
 export const sidewalkMaterial = len => new THREE.MeshStandardMaterial({ ...cloneSet(sets().concrete, 0.7, len / 6), roughness: 1, metalness: 0.05 });
 export const groundMaterial = () => new THREE.MeshStandardMaterial({ color: 0x0b0a16, roughness: 0.95, metalness: 0 });
 export function signMaterial(map) {
-  return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.45, metalness: 0.1 });
+  return unmapped(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 2.4, roughness: 0.45, metalness: 0.1 }));
 }
 
 // Asfalto mojado: el tile se desplaza con el avance del auto (offset de las tres texturas) y el shader mezcla
@@ -97,4 +98,4 @@ export function asphaltMaterial(roadLen, refl) {
 export const paintMaterial = () => new THREE.MeshPhysicalMaterial({ ...sets().paint, vertexColors: true, roughness: 1, metalness: 0.9, clearcoat: 1, clearcoatRoughness: 0.08 });
 export const matteMaterial = () => new THREE.MeshStandardMaterial({ ...sets().matte, vertexColors: true, roughness: 1, metalness: 0.15 });
 export const mechMaterial = () => new THREE.MeshStandardMaterial({ ...sets().mech, vertexColors: true, roughness: 1, metalness: 0.95 });
-export const vehicleGlowMaterial = () => patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0 }), { emissive: 1 });
+export const vehicleGlowMaterial = () => unmapped(patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0 }), { emissive: 1 }));

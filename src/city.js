@@ -113,7 +113,7 @@ export class City {
         const cols = Math.max(2, Math.floor(dz / 2.7)), rows = Math.min(14, Math.floor((h - 3) / 3.4)), sp = dz / cols;
         for (let rr = 0; rr < rows; rr++) for (let c = 0; c < cols; c++) {
           const k = r(); if (k > 0.72) continue;
-          const wc = k < 0.3 ? new THREE.Color(1.9, 1.4, 0.7) : k < 0.55 ? new THREE.Color(0.5, 1.4, 1.9) : new THREE.Color(1.7, 0.5, 1.4);
+          const wc = k < 0.3 ? new THREE.Color(1.6, 1.2, 0.6) : k < 0.55 ? new THREE.Color(0.5, 1.4, 1.9) : new THREE.Color(1.7, 0.5, 1.4);
           windows.add(mat(xin - side * 0.03, 3 + rr * 3.4 + 0.8, zc - dz / 2 + sp * (c + 0.5), 1.3, 1.7, 1, ry), wc);
         }
         // aires acondicionados
@@ -136,7 +136,7 @@ export class City {
         const pz = z0 - 12.5 - j * 25;
         cylLit.add(mat(px, 4.5, pz, 0.25, 9, 0.25), new THREE.Color(0.2, 0.2, 0.26));
         misc.add(mat(px - side * 0.9, 9, pz, 1.8, 0.15, 0.15), new THREE.Color(0.2, 0.2, 0.26));
-        boxBasic.add(mat(px - side * 1.7, 8.9, pz, 0.9, 0.15, 0.5), new THREE.Color(2.4, 1.9, 1.2));
+        boxBasic.add(mat(px - side * 1.7, 8.9, pz, 0.9, 0.15, 0.5), new THREE.Color(2.0, 1.55, 0.95));
         for (const o of [-0.35, 0.35]) // dos hilos hasta el poste siguiente
           this.cable(boxBasic, new THREE.Vector3(px + o, 8.4, pz), new THREE.Vector3(px + o, 8.4, pz - 25), 0.6);
         if (side === -1) // cable transversal sobre la avenida

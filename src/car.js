@@ -7,7 +7,7 @@ const BODY = new THREE.Color(0.85, 0.9, 1), MATTE = new THREE.Color(0.1, 0.11, 0
 
 // Hovercar del jugador: carrocería metálica con clearcoat, paneles mate, mecánica cepillada, brillos y barra de freno.
 function buildPlayerModel() {
-  const cy = glowColor(0x30e0ff, 2), mg = glowColor(0xff40d0, 2);
+  const cy = glowColor(0x30e0ff, 2.3), mg = glowColor(0xff40d0, 3);
   const paint = merge([
     box(1.8, 0.45, 4, [0, 0.5, 0], BODY),
     box(1.2, 0.28, 1.7, [0, 0.43, -2.5], BODY, [0.14, 0, 0]),
@@ -36,7 +36,7 @@ function buildPlayerModel() {
   const mech = merge(mechParts);
   const glow = merge([
     ring(0.28, 0.05, [-0.8, 0.45, 2.46], cy), ring(0.28, 0.05, [0.8, 0.45, 2.46], cy),
-    cyl(0.07, 0.07, 0.04, [-0.8, 0.45, 2.46], glowColor(0xffffff, 2.5)), cyl(0.07, 0.07, 0.04, [0.8, 0.45, 2.46], glowColor(0xffffff, 2.5)),
+    cyl(0.07, 0.07, 0.04, [-0.8, 0.45, 2.46], glowColor(0xffffff, 1.6)), cyl(0.07, 0.07, 0.04, [0.8, 0.45, 2.46], glowColor(0xffffff, 4)),
     box(1.5, 0.06, 3.4, [0, 0.2, 0], cy),
     box(0.05, 0.05, 3.4, [-0.93, 0.55, 0], cy), box(0.05, 0.05, 3.4, [0.93, 0.55, 0], cy),
     box(0.4, 0.05, 0.1, [-1.5, 0.38, -1.05], mg), box(0.4, 0.05, 0.1, [1.5, 0.38, -1.05], mg),
@@ -44,7 +44,7 @@ function buildPlayerModel() {
   const tail = box(1.0, 0.09, 0.06, [0, 0.62, 2.03], new THREE.Color(1, 1, 1));
   const g = new THREE.Group();
   const glowM = vehicleGlowMaterial(), tailM = vehicleGlowMaterial();
-  tailM.color.setRGB(2.2, 0.1, 0.2);
+  tailM.color.setRGB(3.2, 0.1, 0.2);
   g.add(new THREE.Mesh(paint, paintMaterial()), new THREE.Mesh(matte, matteMaterial()), new THREE.Mesh(mech, mechMaterial()),
     new THREE.Mesh(glow, glowM), new THREE.Mesh(tail, tailM));
   g.userData = { glowM, tailM };
@@ -58,7 +58,8 @@ export class Car {
     this.mesh.add(this.model);
     this.position = this.mesh.position;
     this.lane = 1; this.x = LANES[1]; this.vx = 0; this.t = 0;
-    this.light = new THREE.PointLight(0x30e0ff, 18, 16, 2); this.light.position.set(0, 0.6, 0); this.mesh.add(this.light); // luz de la turbina sobre el asfalto
+    this.light = new THREE.PointLight(0x30e0ff, 18, 16, 2); this.light.position.set(0, 0.6, 0); this.mesh.add(this.light);
+    this.tailLight = new THREE.PointLight(0xff1830, 5, 9, 2); this.tailLight.position.set(0, 0.7, 3.2); this.mesh.add(this.tailLight); // resplandor rojo trasero // luz de la turbina sobre el asfalto
     scene.add(this.mesh);
   }
   changeLane(d) { this.lane = Math.max(0, Math.min(LANES.length - 1, this.lane + d)); }
@@ -73,7 +74,8 @@ export class Car {
     this.model.rotation.z += (roll - this.model.rotation.z) * Math.min(1, dt * 10);
     this.model.rotation.y = -this.vx * 0.02;
     const { glowM, tailM } = this.model.userData;
+    this.tailLight.intensity += ((braking ? 16 : 5) - this.tailLight.intensity) * Math.min(1, dt * 12);
     glowM.color.setScalar(1 + throttle * 0.8 + Math.sin(this.t * 25) * 0.05);
-    tailM.color.setRGB(braking ? 5 : 2.2, braking ? 0.2 : 0.1, braking ? 0.3 : 0.2);
+    tailM.color.setRGB(braking ? 6 : 3.2, braking ? 0.2 : 0.1, braking ? 0.3 : 0.2);
   }
 }
