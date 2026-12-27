@@ -1,13 +1,13 @@
 import * as THREE from 'three';
+import { FOG_COLOR, FOG_DENSITY } from './atmosphere.js';
 export function createScene() {
   const canvas = document.getElementById('game');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   const scene = new THREE.Scene();
-  const sky = new THREE.Color(0x120a2a);
-  scene.background = sky;
-  scene.fog = new THREE.Fog(0x1a0e3a, 60, 330);
+  scene.background = new THREE.Color(FOG_COLOR); // el horizonte se funde con la niebla
+  scene.fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
   scene.add(new THREE.HemisphereLight(0x8f7bff, 0x1a1030, 0.5));
   // Entorno procedural (IBL) con tiras neón para que metales y charcos tengan algo que reflejar
   const env = new THREE.Scene(); env.background = new THREE.Color(0x0a0618);

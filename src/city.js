@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ROAD_W } from './road.js';
+import { beamGeometry, beamMaterial, beamMatrix } from './beams.js';
 import { brickMaterial, concreteMaterial, rustMaterial, emissiveMaterial, windowMaterial, signMaterial } from './materials.js';
 
 const L = 50, S = 10;            // longitud de segmento y cantidad de segmentos en el anillo
@@ -52,6 +53,7 @@ function signTexture(text, color) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+const SIGN_COLS = SIGN_COLORS.map(c => new THREE.Color(c)), LAMP_COL = new THREE.Color(1, 0.72, 0.42);
 const hsl = (h, s, l) => new THREE.Color().setHSL(h, s, l);
 
 export class City {
@@ -67,7 +69,8 @@ export class City {
     this.boxBasic = new Layer(unitBox, emissiveMaterial(1, 0.5), 64);            // lámparas y cables
     this.windows = new Layer(new THREE.PlaneGeometry(1, 1), windowMaterial(), 450);
     this.signs = SIGNS.map((t, i) => new Layer(new THREE.PlaneGeometry(2.2, 6.6), signMaterial(signTexture(t, SIGN_COLORS[i])), 3, false));
-    this.layers = [this.brick, this.conc, this.misc, this.cylLit, this.boxBasic, this.windows, ...this.signs];
+    this.beams = new Layer(beamGeometry, beamMaterial({ intensity: 0.32 }), 24);   // haces volumétricos de faroles y carteles
+    this.layers = [this.brick, this.conc, this.misc, this.cylLit, this.boxBasic, this.windows, ...this.signs, this.beams];
     for (const l of this.layers) this.group.add(l.mesh);
     this.g = Array.from({ length: S }, (_, i) => i - 1);
     for (let i = 0; i < S; i++) this.regen(i);
@@ -89,7 +92,7 @@ export class City {
     const g = this.g[slot], z0 = -g * L;
     const r = rng((g + this.gBase) * 374761393 + 1013904223);
     for (const l of this.layers) l.begin(slot);
-    const { brick, conc, misc, cylLit, boxBasic, windows } = this;
+    const { brick, conc, misc, cylLit, boxBasic, windows, beams } = this;
 
     for (const side of [-1, 1]) {
       const ry = -side * Math.PI / 2; // orienta planos hacia la avenida
@@ -127,7 +130,9 @@ export class City {
         if (h > 16 && r() < 0.45) {
           const si = (r() * SIGNS.length) | 0;
           const y = Math.min(7 + r() * (h - 14), 38);
-          this.signs[si].add(mat(xin - side * 0.8, y + 3.3, zc + (r() - 0.5) * (dz - 3), 1, 1, 1, ry));
+          const sz = zc + (r() - 0.5) * (dz - 3);
+          this.signs[si].add(mat(xin - side * 0.8, y + 3.3, sz, 1, 1, 1, ry));
+          beams.add(beamMatrix(xin - side * 1.0, y + 3.3, sz, -side, -0.3, 0, 11, 4.5), SIGN_COLS[si]);
         }
       }
       // postes de luz + cables aéreos
@@ -137,6 +142,7 @@ export class City {
         cylLit.add(mat(px, 4.5, pz, 0.25, 9, 0.25), new THREE.Color(0.2, 0.2, 0.26));
         misc.add(mat(px - side * 0.9, 9, pz, 1.8, 0.15, 0.15), new THREE.Color(0.2, 0.2, 0.26));
         boxBasic.add(mat(px - side * 1.7, 8.9, pz, 0.9, 0.15, 0.5), new THREE.Color(2.0, 1.55, 0.95));
+        beams.add(beamMatrix(px - side * 1.7, 8.8, pz, 0, -1, 0, 8.5, 3.2), LAMP_COL);
         for (const o of [-0.35, 0.35]) // dos hilos hasta el poste siguiente
           this.cable(boxBasic, new THREE.Vector3(px + o, 8.4, pz), new THREE.Vector3(px + o, 8.4, pz - 25), 0.6);
         if (side === -1) // cable transversal sobre la avenida

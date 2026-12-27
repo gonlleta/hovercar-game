@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, cyl, ring, merge, glowColor } from './vehicles.js';
+import { beamGeometry, beamMaterial, beamMatrix } from './beams.js';
 import { paintMaterial, matteMaterial, mechMaterial, vehicleGlowMaterial } from './materials.js';
 export const LANES = [-4.5, -1.5, 1.5, 4.5];
 
@@ -60,6 +61,13 @@ export class Car {
     this.lane = 1; this.x = LANES[1]; this.vx = 0; this.t = 0;
     this.light = new THREE.PointLight(0x30e0ff, 18, 16, 2); this.light.position.set(0, 0.6, 0); this.mesh.add(this.light);
     this.tailLight = new THREE.PointLight(0xff1830, 5, 9, 2); this.tailLight.position.set(0, 0.7, 3.2); this.mesh.add(this.tailLight); // resplandor rojo trasero // luz de la turbina sobre el asfalto
+    // faros delanteros y resplandor trasero (conos volumétricos)
+    const beam = (color, intensity, ...args) => {
+      const b = new THREE.Mesh(beamGeometry, beamMaterial({ color, intensity }));
+      b.matrixAutoUpdate = false; b.matrix.copy(beamMatrix(...args)); b.frustumCulled = false; this.mesh.add(b);
+    };
+    for (const x of [-0.55, 0.55]) beam([0.7, 0.95, 1], 0.14, x, 0.55, -2.6, 0, -0.05, -1, 22, 3.4);
+    beam([1, 0.08, 0.12], 0.5, 0, 0.65, 2.3, 0, 0, 1, 5, 2);
     scene.add(this.mesh);
   }
   changeLane(d) { this.lane = Math.max(0, Math.min(LANES.length - 1, this.lane + d)); }

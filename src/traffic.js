@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LANES } from './car.js';
+import { beamGeometry, beamMaterial, beamMatrix } from './beams.js';
 import { TRAFFIC_TYPES, litMaterial, glowMaterial } from './vehicles.js';
 const COLORS = [0xff4f6a, 0xffb020, 0x7a5cff, 0x40d080, 0xff7a30, 0x30a0ff].map(c => new THREE.Color(c));
 const COUNT = 15;
@@ -16,6 +17,10 @@ export class Traffic {
       for (const m of [l, g]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
       return { l, g, cars: [] };
     });
+    // focos (primeras COUNT instancias, hacia delante) y resplandor de luces traseras (siguientes COUNT, hacia atrás)
+    this.beams = new THREE.InstancedMesh(beamGeometry, beamMaterial({ intensity: 0.3 }), COUNT * 2);
+    for (let i = 0; i < COUNT; i++) { this.beams.setColorAt(i, new THREE.Color(1, 0.92, 0.75)); this.beams.setColorAt(COUNT + i, new THREE.Color(1, 0.08, 0.12)); }
+    this.beams.frustumCulled = false; scene.add(this.beams);
     this.cars = [];
     for (let i = 0; i < COUNT; i++) {
       const t = this.types[i % this.types.length];
@@ -41,13 +46,17 @@ export class Traffic {
     this.t += dt;
     let hit = false;
     const m = new THREE.Matrix4();
-    for (const c of this.cars) {
+    for (let k = 0; k < this.cars.length; k++) {
+      const c = this.cars[k];
       c.z += (playerKmh - c.speed) / 3.6 * dt;
       if (Math.abs(c.z) < 4 && Math.abs(c.x - player.position.x) < 1.8) { hit = true; this.respawn(c, -300); }
       else if (c.z > 20) this.respawn(c, -300);
       m.makeTranslation(c.x, 0.35 + Math.sin(this.t * 3 + c.slot) * 0.05, c.z);
       c.type.l.setMatrixAt(c.slot, m); c.type.g.setMatrixAt(c.slot, m);
+      this.beams.setMatrixAt(k, beamMatrix(c.x, 0.55, c.z - 2.3, 0, -0.06, -1, 15, 3));
+      this.beams.setMatrixAt(COUNT + k, beamMatrix(c.x, 0.6, c.z + 2.4, 0, 0, 1, 5, 1.5));
     }
+    this.beams.instanceMatrix.needsUpdate = true;
     for (const t of this.types) {
       t.l.count = t.g.count = t.cars.length;
       t.l.instanceMatrix.needsUpdate = t.g.instanceMatrix.needsUpdate = true;

@@ -8,6 +8,7 @@ import { Traffic } from './traffic.js';
 import { createPost } from './postprocessing.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
+import { Atmosphere } from './atmosphere.js';
 import { NightLights } from './lights.js';
 import { PlanarReflection } from './reflection.js';
 
@@ -16,7 +17,7 @@ const { renderer, scene, camera, updateCamera, resize } = createScene();
 renderer.info.autoReset = false;
 const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
 const car = new Car(scene), road = new Road(scene, reflection), city = new City(scene), traffic = new Traffic(scene);
-const lights = new NightLights(scene);
+const lights = new NightLights(scene), atmosphere = new Atmosphere(scene);
 const post = createPost(renderer, scene, camera);
 const input = new Input(), hud = new Hud();
 addEventListener('resize', () => { resize(); post.resize(); reflection.setSize(); });
@@ -36,6 +37,7 @@ function frame() {
   city.advance(speed / 3.6 * dt);
   road.update(city.scroll);
   lights.update(city.scroll);
+  atmosphere.update(performance.now() / 1000, camera, speed);
   if (traffic.update(dt, speed, car)) { speed = Math.max(MIN, speed * 0.6); shake = 0.4; }
   shake = Math.max(0, shake - dt);
   updateCamera(car, (speed - MIN) / (MAX - MIN), dt);
