@@ -121,7 +121,7 @@ export function asphaltSet() {
   m.globalCompositeOperation = 'destination-out';
   for (let i = 0; i < 2500; i++) { m.fillStyle = `rgba(0,0,0,${0.3 + rd() * 0.7})`; m.fillRect(rd() * W, rd() * Hh, 1 + rd() * 4, 1 + rd() * 8); }
   c.drawImage(M, 0, 0); h.globalAlpha = 0.15; h.drawImage(M, 0, 0); h.globalAlpha = 1;
-  for (let i = 0; i < 8; i++) { // charcos en los surcos
+  for (let i = 0; i < 16; i++) { // charcos en los surcos
     const x = (tracks[(rd() * tracks.length) | 0] + 6) * ppm, y = rd() * Hh, rx = 12 + rd() * 14, ry = 70 + rd() * 170;
     for (const [ctx, rgb] of [[r, '5,5,5'], [c, '6,8,14'], [h, '128,128,128']]) {
       ctx.save(); ctx.translate(x, y); ctx.scale(rx / ry, 1);

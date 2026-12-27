@@ -2,7 +2,7 @@ import * as THREE from 'three';
 export function createScene() {
   const canvas = document.getElementById('game');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   const scene = new THREE.Scene();
   const sky = new THREE.Color(0x120a2a);
@@ -23,7 +23,7 @@ export function createScene() {
   pmrem.dispose();
   const sun = new THREE.DirectionalLight(0xff8ac8, 0.8);
   sun.position.set(-20, 30, -40); scene.add(sun);
-  const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 500);
+  const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 500);
   camera.position.set(0, 3, 8);
   const lookTarget = new THREE.Vector3();
   function updateCamera(car, speedNorm, dt) {

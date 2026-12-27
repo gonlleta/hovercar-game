@@ -51,12 +51,45 @@ export function signMaterial(map) {
   return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.45, metalness: 0.1 });
 }
 
-// Asfalto: el tile se desplaza con el avance del auto (offset de las tres texturas).
-export function asphaltMaterial(roadLen) {
+// Asfalto mojado: el tile se desplaza con el avance del auto (offset de las tres texturas) y el shader mezcla
+// la reflexión planar (uniforms de PlanarReflection) usando roughnessMap + normalMap para distorsionar y desenfocar.
+export function asphaltMaterial(roadLen, refl) {
   const t = cloneSet(sets().asphalt, 1, roadLen / ASPHALT_TILE_LEN);
-  const m = new THREE.MeshStandardMaterial({ ...t, roughness: 1, metalness: 0.15, normalScale: new THREE.Vector2(1.2, 1.2) });
+  const m = new THREE.MeshStandardMaterial({ ...t, color: new THREE.Color(0.75, 0.75, 0.8), roughness: 0.6, metalness: 0.1, normalScale: new THREE.Vector2(1.2, 1.2) });
   m.userData.scrollTextures = [t.map, t.roughnessMap, t.normalMap];
   m.userData.tileLen = ASPHALT_TILE_LEN;
+  m.customProgramCacheKey = () => 'wetAsphalt';
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, refl.uniforms);
+    const pars = 'varying vec4 vReflUv; varying vec3 vReflWorld;';
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\n${pars}\nuniform mat4 reflectMatrix;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  vec4 rw = modelMatrix * vec4( transformed, 1.0 ); vReflUv = reflectMatrix * rw; vReflWorld = rw.xyz;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\n${pars}\nuniform sampler2D tReflect; uniform float uTime, uDistort, uReflect;`)
+      .replace('#include <opaque_fragment>', `{
+  vec3 nm = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+  float puddle = smoothstep( 0.35, 0.02, roughnessFactor );
+  vec2 rip = vec2( sin( vReflWorld.x * 9.0 + vReflWorld.z * 7.0 + uTime * 3.0 ), cos( vReflWorld.z * 8.0 - vReflWorld.x * 6.0 + uTime * 2.6 ) );
+  vec2 ruv = vReflUv.xy / vReflUv.w + nm.xy * uDistort * ( 0.4 + 0.6 * puddle ) + rip * 0.0025 * puddle;
+  float b = roughnessFactor * 0.012;
+  vec3 refl = texture2D( tReflect, ruv ).rgb * 0.28;
+  refl += texture2D( tReflect, ruv + vec2( b, 0.0 ) ).rgb * 0.14;
+  refl += texture2D( tReflect, ruv - vec2( b, 0.0 ) ).rgb * 0.14;
+  refl += texture2D( tReflect, ruv + vec2( 0.0, b ) ).rgb * 0.14;
+  refl += texture2D( tReflect, ruv - vec2( 0.0, b ) ).rgb * 0.14;
+  refl += texture2D( tReflect, ruv + vec2( b, b ) ).rgb * 0.04;
+  refl += texture2D( tReflect, ruv - vec2( b, b ) ).rgb * 0.04;
+  refl += texture2D( tReflect, ruv + vec2( b, -b ) ).rgb * 0.04;
+  refl += texture2D( tReflect, ruv - vec2( b, -b ) ).rgb * 0.04;
+  float NdV = saturate( dot( normalize( normal ), normalize( vViewPosition ) ) );
+  float fres = mix( 0.35, 1.0, pow( 1.0 - NdV, 3.0 ) );
+  float k = pow( saturate( 1.0 - roughnessFactor ), 1.5 ) * fres * uReflect;
+  outgoingLight += refl * k;
+}
+#include <opaque_fragment>`);
+  };
   return m;
 }
 

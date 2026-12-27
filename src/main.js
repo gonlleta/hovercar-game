@@ -8,19 +8,21 @@ import { Traffic } from './traffic.js';
 import { createPost } from './postprocessing.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
+import { PlanarReflection } from './reflection.js';
 
 const MIN = 80, MAX = 220;
 const { renderer, scene, camera, updateCamera, resize } = createScene();
 renderer.info.autoReset = false;
-const car = new Car(scene), road = new Road(scene), city = new City(scene), traffic = new Traffic(scene);
+const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
+const car = new Car(scene), road = new Road(scene, reflection), city = new City(scene), traffic = new Traffic(scene);
 const post = createPost(renderer, scene, camera);
 const input = new Input(), hud = new Hud();
-addEventListener('resize', () => { resize(); post.resize(); });
+addEventListener('resize', () => { resize(); post.resize(); reflection.setSize(); });
 
 let speed = 120, shake = 0, frames = 0, lastLog = performance.now();
 const dbg = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { style: 'position:fixed;top:8px;left:8px;margin:0;color:#8f8;font:12px monospace' }) : null;
 if (dbg) document.body.appendChild(dbg);
-const stats = { fps: 0, sceneCalls: 0, totalCalls: 0, triangles: 0 };
+const stats = { reflCalls: 0, fps: 0, sceneCalls: 0, totalCalls: 0, triangles: 0 };
 const timer = new THREE.Timer();
 function frame() {
   timer.update(); const dt = Math.min(timer.getDelta(), 0.05);
@@ -38,15 +40,19 @@ function frame() {
   hud.setSpeed(speed);
 
   frames++;
-  const now = performance.now();
-  if (now - lastLog > 3000) { // medición: draw calls de la escena sola y totales con post-procesado
+  const now = performance.now(), perf = now - lastLog > 3000;
+  reflection.uniforms.uTime.value = now / 1000;
+  if (perf) renderer.info.reset();
+  reflection.render(scene, camera, [road.mesh]); // reflejo planar (0.5x) antes del render principal
+  if (perf) stats.reflCalls = renderer.info.render.calls;
+  if (perf) { // medición: draw calls de la escena sola y totales con post-procesado
     renderer.info.reset(); renderer.render(scene, camera);
     stats.sceneCalls = renderer.info.render.calls; stats.triangles = renderer.info.render.triangles;
     stats.fps = Math.round(frames * 1000 / (now - lastLog));
     renderer.info.reset(); post.composer.render();
     stats.totalCalls = renderer.info.render.calls;
-    console.info(`[perf] fps=${stats.fps} sceneDrawCalls=${stats.sceneCalls} totalDrawCalls(con post)=${stats.totalCalls} triangles=${stats.triangles}`);
-    if (dbg) dbg.textContent = `fps ${stats.fps}\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}\nprogramas ${renderer.info.programs.length} texturas ${renderer.info.memory.textures}\nwarnings/errores: ${logs.length}${logs.slice(0, 6).map(l => '\n' + l).join('')}`;
+    console.info(`[perf] fps=${stats.fps} reflectionDrawCalls=${stats.reflCalls} sceneDrawCalls=${stats.sceneCalls} totalDrawCalls(con post)=${stats.totalCalls} triangles=${stats.triangles}`);
+    if (dbg) dbg.textContent = `fps ${stats.fps}\nreflection draw calls ${stats.reflCalls} (target ${reflection.target.width}x${reflection.target.height}, dpr ${renderer.getPixelRatio()})\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}\nprogramas ${renderer.info.programs.length} texturas ${renderer.info.memory.textures}\nwarnings/errores: ${logs.length}${logs.slice(0, 6).map(l => '\n' + l).join('')}`;
     frames = 0; lastLog = now;
   } else post.composer.render();
   requestAnimationFrame(frame);
