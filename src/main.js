@@ -1,6 +1,7 @@
 import { logs } from './debuglog.js';
 import * as THREE from 'three';
 import { createScene } from './scene.js';
+import { loadModels } from './models.js';
 import { Car } from './car.js';
 import { Road } from './road.js';
 import { City } from './city.js';
@@ -17,6 +18,11 @@ const { renderer, scene, camera, updateCamera, resize } = createScene();
 renderer.info.autoReset = false;
 const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
 const car = new Car(scene), road = new Road(scene, reflection), city = new City(scene), traffic = new Traffic(scene);
+// Modelos GLB de Blender: se cargan en segundo plano; mientras tanto se ve el modelo procedural (fallback)
+loadModels().then(m => {
+  try { car.useModel(m.hovercar); traffic.useModels(m.traffic_sedan, m.traffic_van); city.useModels(m.street_lamp, m.sign_bracket); }
+  catch (e) { console.warn('[models] error integrando GLB', e); }
+});
 const lights = new NightLights(scene), atmosphere = new Atmosphere(scene);
 const post = createPost(renderer, scene, camera);
 const input = new Input(), hud = new Hud();

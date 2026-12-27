@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bakeParts } from './models.js';
 import { ROAD_W } from './road.js';
 import { beamGeometry, beamMaterial, beamMatrix } from './beams.js';
 import { brickMaterial, concreteMaterial, rustMaterial, emissiveMaterial, windowMaterial, signMaterial } from './materials.js';
@@ -76,6 +77,19 @@ export class City {
     for (let i = 0; i < S; i++) this.regen(i);
   }
 
+  // Sustituye postes y estructuras de carteles por los GLB de Blender (instanciados, una capa por material)
+  useModels(lamp, bracket) {
+    const make = (root, perSeg, pre) => {
+      if (!root) return null;
+      const subs = bakeParts(root, pre).map(p => new Layer(p.geometry, p.material, perSeg, false));
+      for (const l of subs) { this.layers.push(l); this.group.add(l.mesh); }
+      return { add: m => subs.forEach(l => l.add(m)) };
+    };
+    this.lampM = make(lamp, 4);
+    this.bracketM = make(bracket, 8, new THREE.Matrix4().makeRotationX(Math.PI / 2)); // marco local del cartel: alto en Y, normal +Z
+    for (let i = 0; i < S; i++) this.regen(i);
+  }
+
   advance(dist) {
     this.scroll += dist;
     for (let i = 0; i < S; i++) {
@@ -131,7 +145,9 @@ export class City {
           const si = (r() * SIGNS.length) | 0;
           const y = Math.min(7 + r() * (h - 14), 38);
           const sz = zc + (r() - 0.5) * (dz - 3);
-          this.signs[si].add(mat(xin - side * 0.8, y + 3.3, sz, 1, 1, 1, ry));
+          const sm = mat(xin - side * 0.8, y + 3.3, sz, 1, 1, 1, ry);
+          this.signs[si].add(sm);
+          if (this.bracketM) this.bracketM.add(sm);
           beams.add(beamMatrix(xin - side * 1.0, y + 3.3, sz, -side, -0.3, 0, 11, 4.5), SIGN_COLS[si]);
         }
       }
@@ -139,9 +155,12 @@ export class City {
       const px = side * (ROAD_W / 2 + 0.8);
       for (let j = 0; j < 2; j++) {
         const pz = z0 - 12.5 - j * 25;
-        cylLit.add(mat(px, 4.5, pz, 0.25, 9, 0.25), new THREE.Color(0.2, 0.2, 0.26));
-        misc.add(mat(px - side * 0.9, 9, pz, 1.8, 0.15, 0.15), new THREE.Color(0.2, 0.2, 0.26));
-        boxBasic.add(mat(px - side * 1.7, 8.9, pz, 0.9, 0.15, 0.5), new THREE.Color(2.0, 1.55, 0.95));
+        if (this.lampM) this.lampM.add(mat(px, 0, pz, 1, 1, 1, side > 0 ? Math.PI : 0)); // brazo hacia la avenida
+        else {
+          cylLit.add(mat(px, 4.5, pz, 0.25, 9, 0.25), new THREE.Color(0.2, 0.2, 0.26));
+          misc.add(mat(px - side * 0.9, 9, pz, 1.8, 0.15, 0.15), new THREE.Color(0.2, 0.2, 0.26));
+          boxBasic.add(mat(px - side * 1.7, 8.9, pz, 0.9, 0.15, 0.5), new THREE.Color(2.0, 1.55, 0.95));
+        }
         beams.add(beamMatrix(px - side * 1.7, 8.8, pz, 0, -1, 0, 8.5, 3.2), LAMP_COL);
         for (const o of [-0.35, 0.35]) // dos hilos hasta el poste siguiente
           this.cable(boxBasic, new THREE.Vector3(px + o, 8.4, pz), new THREE.Vector3(px + o, 8.4, pz - 25), 0.6);

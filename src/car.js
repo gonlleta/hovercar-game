@@ -66,9 +66,29 @@ export class Car {
       const b = new THREE.Mesh(beamGeometry, beamMaterial({ color, intensity }));
       b.matrixAutoUpdate = false; b.matrix.copy(beamMatrix(...args)); b.frustumCulled = false; this.mesh.add(b);
     };
-    for (const x of [-0.55, 0.55]) beam([0.7, 0.95, 1], 0.14, x, 0.55, -2.6, 0, -0.05, -1, 22, 3.4);
-    beam([1, 0.08, 0.12], 0.5, 0, 0.65, 2.3, 0, 0, 1, 5, 2);
+    for (const x of [-0.55, 0.55]) beam([0.7, 0.95, 1], 0.14, x, 0.55, -2.3, 0, -0.05, -1, 22, 3.4);
+    beam([1, 0.08, 0.12], 0.5, 0, 0.65, 2.1, 0, 0, 1, 5, 2);
     scene.add(this.mesh);
+  }
+  // Reemplaza el modelo procedural por el GLB de Blender (frente -Z, base en y=0, ~4.4 m)
+  useModel(root) {
+    if (!root) return;
+    const m = root.clone(true);
+    const emit = {};
+    m.traverse(o => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      const n = o.material.name;
+      if (n.startsWith('emit_')) { o.material.toneMapped = false; emit[n] = o.material; }
+      o.frustumCulled = false;
+    });
+    this.mesh.remove(this.model);
+    m.position.y = 0.05;
+    this.model = m;
+    this.model.userData = { amber: emit.emit_amber, tail: emit.emit_tail, base: { amber: emit.emit_amber?.emissiveIntensity ?? 6, tail: emit.emit_tail?.emissiveIntensity ?? 8 } };
+    this.mesh.add(m);
+    this.tailLight.position.set(0, 0.7, 2.4);
+    this.glb = true;
   }
   changeLane(d) { this.lane = Math.max(0, Math.min(LANES.length - 1, this.lane + d)); }
   update(dt, throttle = 0, braking = false) {
@@ -81,9 +101,14 @@ export class Car {
     const roll = -THREE.MathUtils.clamp(this.vx * 0.05, -0.45, 0.45);
     this.model.rotation.z += (roll - this.model.rotation.z) * Math.min(1, dt * 10);
     this.model.rotation.y = -this.vx * 0.02;
-    const { glowM, tailM } = this.model.userData;
+    const ud = this.model.userData;
     this.tailLight.intensity += ((braking ? 16 : 5) - this.tailLight.intensity) * Math.min(1, dt * 12);
-    glowM.color.setScalar(1 + throttle * 0.8 + Math.sin(this.t * 25) * 0.05);
-    tailM.color.setRGB(braking ? 6 : 3.2, braking ? 0.2 : 0.1, braking ? 0.3 : 0.2);
+    if (this.glb) {
+      if (ud.amber) ud.amber.emissiveIntensity = ud.base.amber * (1 + throttle * 0.8 + Math.sin(this.t * 25) * 0.05);
+      if (ud.tail) ud.tail.emissiveIntensity = ud.base.tail * (braking ? 1.8 : 1);
+      return;
+    }
+    ud.glowM.color.setScalar(1 + throttle * 0.8 + Math.sin(this.t * 25) * 0.05);
+    ud.tailM.color.setRGB(braking ? 6 : 3.2, braking ? 0.2 : 0.1, braking ? 0.3 : 0.2);
   }
 }

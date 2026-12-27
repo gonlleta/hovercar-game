@@ -1,0 +1,35 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+// Carga de los .glb exportados desde Blender (tools/blender/build_models.py).
+// Si un archivo falla, se devuelve null y el juego sigue con el modelo procedural.
+const loader = new GLTFLoader();
+const NAMES = ['hovercar', 'traffic_sedan', 'traffic_van', 'street_lamp', 'sign_bracket'];
+
+export async function loadModels() {
+  const base = import.meta.env.BASE_URL || '/';
+  const out = {};
+  await Promise.all(NAMES.map(async n => {
+    try { out[n] = (await loader.loadAsync(`${base}models/${n}.glb`)).scene; }
+    catch (e) { console.warn(`[models] no se pudo cargar ${n}.glb, uso fallback procedural`, e); out[n] = null; }
+  }));
+  return out;
+}
+
+// Aplana un modelo en partes {name, geometry, material} con la transformación del nodo ya aplicada
+// a la geometría (para usar con InstancedMesh). `pre` es una matriz opcional extra.
+export function bakeParts(root, pre) {
+  root.updateMatrixWorld(true);
+  const parts = [];
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const g = o.geometry.clone();
+    const m = o.matrixWorld.clone();
+    if (pre) m.premultiply(pre);
+    g.applyMatrix4(m);
+    const mat = o.material.clone();
+    mat.toneMapped = !(mat.emissiveIntensity > 1);
+    parts.push({ name: o.material.name || o.name, geometry: g, material: mat });
+  });
+  return parts;
+}
