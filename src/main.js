@@ -14,8 +14,9 @@ import { PlanarReflection } from './reflection.js';
 import { collide, zoneName, POIS } from './map.js';
 import { MapUI } from './mapui.js';
 import { GameAudio } from './audio.js';
+import { Effects } from './effects.js';
 
-const { renderer, scene, camera, updateCamera, resize } = createScene();
+const { renderer, scene, camera, updateCamera, cycleCamera, resize } = createScene();
 renderer.info.autoReset = false;
 const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
 // Modelos GLB de Blender: si alguno falla, el mundo/tráfico usan un fallback simple y el auto su modelo procedural
@@ -24,6 +25,7 @@ const car = new Car(scene), world = new World(scene, reflection, models), traffi
 try { car.useModel(models.hovercar); } catch (e) { console.warn('[models] error integrando GLB', e); }
 car.setPose(14, 24, 0);   // arranca en la 9 de Julio, mirando al Obelisco
 world.stream(14, 24, 999);
+const fx = new Effects(scene);
 const lights = new NightLights(scene), atmosphere = new Atmosphere(scene);
 const post = createPost(renderer, scene, camera);
 const audio = new GameAudio(), hud = new Hud();
@@ -33,7 +35,7 @@ const mapui = new MapUI({
   onDestination: p => { world.setBeacon(p.bx, p.bz); dest = { ...p }; mapui.toggle(false); input.locked = false; },
 });
 const setMap = open => { input.locked = mapui.toggle(open); };
-const input = new Input({ onRadio: () => audio.nextStation(), onMap: () => setMap(), onEsc: () => mapui.open && setMap(false) });
+const input = new Input({ onRadio: () => audio.nextStation(), onCamera: () => hud.toast(cycleCamera(), '◉'), onMap: () => setMap(), onEsc: () => mapui.open && setMap(false) });
 let dest = null;
 
 // Calidad Alta / Media: ajusta pixel ratio, resolución del reflejo y bloom (se recuerda en localStorage; ?q=media la fuerza)
@@ -70,7 +72,13 @@ function frame() {
   audio.update(dt, car, traffic, input);
   world.update(now0 || performance.now() / 1000);
   lights.update(world, car.x, car.z);
-  const yaw = updateCamera(car, Math.abs(car.v) / 42, dt, collide);
+  const yaw = updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide);
+  fx.setScale(renderer, camera); fx.update(dt, car);
+  hud.setNitro(car.nitro, car.turbo, car.nitroLock);
+  for (const c of traffic.cars) { // casi choque (rozar un auto a alta velocidad) recarga nitro
+    const dd = Math.hypot(c.x - car.x, c.z - car.z);
+    if (dd < 4.6 && dd > 3.1 && Math.abs(car.v) > 14 && !(c.nm > now0)) { c.nm = now0 + 1.5; car.nitro = Math.min(1, car.nitro + 0.12); }
+  }
   atmosphere.update(performance.now() / 1000, camera, speed, yaw);
   shake = Math.max(0, shake - dt);
   if (shake) camera.position.add(new THREE.Vector3((Math.random() - .5) * shake, (Math.random() - .5) * shake, 0));

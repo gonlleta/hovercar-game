@@ -51,7 +51,9 @@ function buildPlayerModel() {
   return g;
 }
 
-const VMAX = 42, VMAX_TURBO = 56, VREV = -11;   // m/s (≈150 km/h adelante)
+const VMAX = 42, VMAX_TURBO = 84, VREV = -11;   // m/s: 150 km/h normal, ~290 km/h con nitro
+const NITRO_DRAIN = 0.16, NITRO_REGEN = 0.05;     // barra 0..1 por segundo (turbo ≈ 6 s de barra llena; recarga lenta ≈ 20 s)
+const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };   // m/s (≈150 km/h adelante)
 
 // Auto del jugador en conducción libre: rumbo θ (adelante = (-sinθ, -cosθ)), velocidad con signo, giro suavizado,
 // inclinación lateral (banking) y colisiones suaves contra manzanas, medianas, Obelisco y bordes del circuito.
@@ -61,6 +63,7 @@ export class Car {
     this.model = buildPlayerModel();
     this.mesh.add(this.model);
     this.position = this.mesh.position;
+    this.nitro = 1; this.nitroLock = false; this.turbo = false; this.turboK = 0; this.drifting = false; this.slip = 0; this.course = 0;
     this.x = 0; this.z = 0; this.theta = 0; this.v = 0; this.steer = 0; this.omega = 0; this.t = 0; this.bumped = 0;
     this.light = new THREE.PointLight(0x30e0ff, 18, 16, 2); this.light.position.set(0, 0.6, 0); this.mesh.add(this.light);
     this.tailLight = new THREE.PointLight(0xff1830, 5, 9, 2); this.tailLight.position.set(0, 0.7, 3.2); this.mesh.add(this.tailLight); // resplandor rojo trasero
@@ -95,7 +98,7 @@ export class Car {
     this.glb = true;
   }
   setPose(x, z, theta) {
-    this.x = x; this.z = z; this.theta = theta; this.v = 0; this.steer = 0; this.omega = 0;
+    this.x = x; this.z = z; this.theta = theta; this.course = theta; this.slip = 0; this.v = 0; this.steer = 0; this.omega = 0;
     this.mesh.position.set(x, 0.35, z); this.mesh.rotation.y = theta;
   }
   get forward() { return [-Math.sin(this.theta), -Math.cos(this.theta)]; }
@@ -109,20 +112,31 @@ export class Car {
   update(dt, input, collide, throttleOn = input.throttle) {
     this.t += dt;
     const brakeOn = input.brake;
-    this.turbo = !!input.turbo && throttleOn && this.v > 5;   // turbo (Shift): más aceleración y tope más alto
+    // nitro (Shift): consume la barra, que se recarga lento y más rápido derrapando o rozando autos de tráfico
+    if (this.nitroLock && this.nitro > 0.15) this.nitroLock = false;
+    this.turbo = !!input.turbo && !this.nitroLock && this.nitro > 0;
+    if (this.turbo) { throttleOn = true; this.nitro -= NITRO_DRAIN * dt; if (this.nitro <= 0) { this.nitro = 0; this.nitroLock = true; this.turbo = false; } }
+    else this.nitro = Math.min(1, this.nitro + NITRO_REGEN * dt);
+    this.turboK += ((this.turbo ? 1 : 0) - this.turboK) * Math.min(1, 5 * dt);
     const vmax = this.turbo ? VMAX_TURBO : VMAX;
-    if (throttleOn) this.v += (this.v < 0 ? 40 : (this.turbo ? 34 : 24) * Math.max(0.12, 1 - this.v / vmax)) * dt;
+    if (throttleOn) this.v += (this.v < 0 ? 40 : (this.turbo ? 60 : 24) * Math.max(0.1, 1 - this.v / vmax)) * dt;
     if (brakeOn) this.v -= (this.v > 0.5 ? 42 : 14) * dt;
     if (!throttleOn && !brakeOn) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 4 * dt);
     this.v *= Math.exp(-0.05 * dt);
-    if (!this.turbo && this.v > VMAX) this.v = Math.max(VMAX, this.v - 10 * dt);
+    if (!this.turbo && this.v > VMAX) this.v = Math.max(VMAX, this.v - 14 * dt);
     this.v = THREE.MathUtils.clamp(this.v, VREV, VMAX_TURBO);
+    // drift (Espacio): la cola se desliza; el rumbo (theta) gira más que la trayectoria (course) que se agarra lento
+    this.drifting = !!input.drift && this.v > 11;
     this.steer += (input.steer - this.steer) * Math.min(1, 7 * dt);
     const sp = Math.abs(this.v), dir = this.v >= 0 ? 1 : -1;
-    const targetOmega = this.steer * 1.75 * Math.min(1, sp / 7) / (1 + sp / 32) * dir;
+    const targetOmega = this.steer * 1.75 * (this.drifting ? 1.5 : 1) * Math.min(1, sp / 7) / (1 + sp / (this.drifting ? 70 : 32)) * dir;
     this.omega += (targetOmega - this.omega) * Math.min(1, 9 * dt);
     this.theta += this.omega * dt;
-    this.x += -Math.sin(this.theta) * this.v * dt; this.z += -Math.cos(this.theta) * this.v * dt;
+    this.course += wrap(this.theta - this.course) * (1 - Math.exp(-(this.drifting ? 2.2 : 11) * dt));
+    this.slip = THREE.MathUtils.clamp(wrap(this.theta - this.course), -0.95, 0.95); this.course = this.theta - this.slip;
+    this.v *= Math.exp(-0.4 * Math.abs(this.slip) * dt);
+    if (this.drifting && Math.abs(this.slip) > 0.15) this.nitro = Math.min(1, this.nitro + 0.14 * dt);
+    this.x += -Math.sin(this.course) * this.v * dt; this.z += -Math.cos(this.course) * this.v * dt;
     const p = { x: this.x, z: this.z }, hit = collide(p, 1.5);
     if (hit) { this.x = p.x; this.z = p.z; this.bump(hit.nx, hit.nz); }
     this.bumped = Math.max(0, this.bumped - dt * 2.5);
@@ -136,7 +150,7 @@ export class Car {
     this.tailLight.intensity += ((braking ? 16 : 5) - this.tailLight.intensity) * Math.min(1, dt * 12);
     const thr = throttleOn ? 1 : 0;
     if (this.glb) {
-      if (ud.amber) ud.amber.emissiveIntensity = ud.base.amber * (1 + thr * 0.8 + Math.sin(this.t * 25) * 0.05);
+      if (ud.amber) ud.amber.emissiveIntensity = ud.base.amber * (1 + thr * 0.8 + this.turboK * 1.1 + Math.sin(this.t * 25) * 0.05);
       if (ud.tail) ud.tail.emissiveIntensity = ud.base.tail * (braking ? 1.8 : 1);
       return;
     }

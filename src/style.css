@@ -24,3 +24,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#05060f;font-family:In
 .poi button{background:rgba(48,232,255,.12);color:#30e8ff;border:1px solid rgba(48,232,255,.5);border-radius:3px;padding:5px 8px;margin-right:6px;font:12px Inter,Arial,sans-serif;cursor:pointer}
 .poi button:hover{background:rgba(48,232,255,.3)}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#05060f;color:#30e8ff;font:300 18px Inter,Arial,sans-serif;letter-spacing:4px;z-index:20}
+
+#nitro{position:fixed;right:28px;bottom:70px;width:220px;height:12px;border:1px solid rgba(48,232,255,.6);background:rgba(6,12,22,.6);border-radius:2px;overflow:visible}
+#nitro i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#1aa0ff,#30e8ff);transition:width .08s}
+#nitro span{position:absolute;right:0;top:-18px;font-size:12px;letter-spacing:3px;color:#30e8ff;opacity:.8}
+#nitro.on i{background:linear-gradient(90deg,#ff7a20,#ffd34a);box-shadow:0 0 10px #ffa030}
+#nitro.low i{background:#ff3a50}

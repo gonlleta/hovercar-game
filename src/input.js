@@ -1,12 +1,14 @@
-// Teclado: W/↑ acelerar, S/↓ frenar/reversa, A/D o ←/→ girar. Shift: turbo. M abre/cierra el mapa, Esc lo cierra. R cambia de estación de radio.
+// Teclado: W/↑ acelerar, S/↓ frenar/reversa, A/D o ←/→ girar. Shift: nitro. Espacio: drift. C: cámara. M abre/cierra el mapa, Esc lo cierra. R cambia de estación de radio.
 export class Input {
-  constructor({ onMap, onEsc, onRadio } = {}) {
+  constructor({ onMap, onEsc, onRadio, onCamera } = {}) {
     this.keys = new Set(); this.locked = false;
     const norm = e => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
     addEventListener('keydown', e => {
       const k = norm(e);
       if (k === 'm' && !e.repeat) { onMap?.(); return; }
       if (k === 'r' && !e.repeat) { onRadio?.(); return; }
+      if (k === 'c' && !e.repeat) { onCamera?.(); return; }
+      if (k === ' ') e.preventDefault();
       if (k === 'Escape' && !e.repeat) { onEsc?.(); return; }
       this.keys.add(k);
       if (k.startsWith('Arrow')) e.preventDefault();
@@ -15,6 +17,7 @@ export class Input {
     addEventListener('blur', () => this.keys.clear());
   }
   get throttle() { return !this.locked && (this.keys.has('w') || this.keys.has('ArrowUp')); }
+  get drift() { return !this.locked && this.keys.has(' '); }
   get turbo() { return !this.locked && this.keys.has('Shift'); }
   get brake() { return !this.locked && (this.keys.has('s') || this.keys.has('ArrowDown')); }
   get steer() { // + = izquierda

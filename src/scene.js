@@ -37,26 +37,38 @@ export function createScene() {
   sun.position.set(-20, 30, -40); scene.add(sun);
   const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 500);
   camera.position.set(0, 3, 8);
-  // Cámara en tercera persona que sigue el rumbo del auto con yaw suavizado; no atraviesa edificios (collide)
-  const state = { yaw: 0, init: false };
-  const cp = { x: 0, z: 0 };
+  // Cámara con 3 vistas (tecla C) y transición suave entre parámetros; sigue el rumbo del auto con yaw suavizado
+  // y no atraviesa edificios (collide) salvo en la vista capó.
+  const MODES = [
+    { name: 'Tercera persona cercana', dist: 7.2, dsn: 1.8, h: 2.9, hsn: 0.5, look: 9, lookY: 1.3, fov: 62, fsn: 16, rate: 4.5 },
+    { name: 'Tercera persona lejana', dist: 13.5, dsn: 3, h: 5.8, hsn: 1, look: 16, lookY: 1.0, fov: 56, fsn: 14, rate: 3.2 },
+    { name: 'Vista capó', dist: -0.7, dsn: 0, h: 1.05, hsn: 0, look: 30, lookY: 1.05, fov: 74, fsn: 12, rate: 12 },
+  ];
+  let mode = 0; const cur = { ...MODES[0] }, KEYS = ['dist', 'dsn', 'h', 'hsn', 'look', 'lookY', 'fov', 'fsn', 'rate'];
+  const state = { yaw: 0, init: false }, cp = { x: 0, z: 0 };
+  function cycleCamera() { mode = (mode + 1) % MODES.length; return MODES[mode].name; }
   function updateCamera(car, speedNorm, dt, collide) {
     if (!state.init) { state.yaw = car.theta; state.init = true; }
+    const kt = 1 - Math.exp(-5 * dt), M = MODES[mode];
+    for (const k of KEYS) cur[k] += (M[k] - cur[k]) * kt;
     let d = car.theta - state.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-    state.yaw += d * (1 - Math.exp(-4.5 * dt));
-    const dist = 7.2 + speedNorm * 1.8, sy = Math.sin(state.yaw), cyw = Math.cos(state.yaw);
+    state.yaw += d * (1 - Math.exp(-cur.rate * dt));
+    const dist = cur.dist + cur.dsn * speedNorm, sy = Math.sin(state.yaw), cyw = Math.cos(state.yaw);
     cp.x = car.x + sy * dist; cp.z = car.z + cyw * dist;
-    collide?.(cp, 0.9);
-    camera.position.set(cp.x, 2.9 + speedNorm * 0.5, cp.z);
-    camera.lookAt(car.x - sy * 9, 1.3, car.z - cyw * 9);
+    if (dist > 2) collide?.(cp, 0.9);
+    const tk = car.turboK || 0, tm = performance.now() * 0.001;
+    const shake = 0.03 * tk;   // vibración muy sutil con nitro
+    camera.position.set(cp.x + (Math.sin(tm * 53) + Math.sin(tm * 37)) * shake, cur.h + cur.hsn * speedNorm + Math.sin(tm * 61) * shake, cp.z + Math.sin(tm * 43) * shake);
+    camera.lookAt(car.x - sy * cur.look, cur.lookY, car.z - cyw * cur.look);
+    car.model.visible = dist > 2;   // en la vista capó se oculta la carrocería
     sky.position.copy(camera.position);
-    const k = 1 - Math.exp(-4 * dt), fov = 62 + speedNorm * 16;
-    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * k; camera.updateProjectionMatrix(); }
+    const fov = cur.fov + cur.fsn * speedNorm + 14 * tk;   // el nitro abre el FOV
+    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     return state.yaw;
   }
   function resize() {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   }
-  return { renderer, scene, camera, updateCamera, resize };
+  return { renderer, scene, camera, updateCamera, cycleCamera, resize };
 }

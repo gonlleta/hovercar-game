@@ -65,6 +65,9 @@ export class GameAudio {
     this.rumbleG = gain(0.0);
     loop(this.brown, filt('lowpass', 180, 0.8, this.rumbleG));
     this.sub = c.createOscillator(); this.sub.type = 'sawtooth'; this.sub.frequency.value = 38; this.sub.connect(filt('lowpass', 120, 0.7, this.rumbleG)); this.sub.start();
+    // derrape: chirrido de neumáticos (ruido con banda estrecha)
+    this.screechG = gain(0.0);
+    loop(this.white, filt('bandpass', 1700, 7, this.screechG));
     // --- lluvia constante (ruido filtrado suave) ---
     this.rainG = gain(0.085);
     loop(this.white, filt('highpass', 700, 0.5, filt('lowpass', 6500, 0.4, this.rainG)));
@@ -154,7 +157,7 @@ export class GameAudio {
   // ---- por frame: motor, whoosh y bocinas ----
   update(dt, car, traffic, input) {
     if (!this.ready || this.ctx.state !== 'running') return;
-    const c = this.ctx, now = c.currentTime, kmh = Math.abs(car.v) * 3.6, f = clamp(kmh / 200, 0, 1);
+    const c = this.ctx, now = c.currentTime, kmh = Math.abs(car.v) * 3.6, f = clamp(kmh / 260, 0, 1);
     this.thr += ((input.throttle ? 1 : 0) - this.thr) * Math.min(1, 5 * dt);
     this.turbo += ((car.turbo ? 1 : 0) - this.turbo) * Math.min(1, 6 * dt);
     const pitch = 1 + this.turbo * 0.22, base = (52 + 120 * f + 26 * this.thr) * pitch;
@@ -165,6 +168,7 @@ export class GameAudio {
     set(this.engGain.gain, 0.05 + 0.14 * f + 0.05 * this.thr);
     set(this.whineG.gain, 0.006 + 0.03 * f);
     set(this.rumbleG.gain, this.turbo * 0.5); set(this.sub.frequency, 36 + 10 * this.turbo);
+    set(this.screechG.gain, car.drifting && Math.abs(car.slip) > 0.12 ? 0.05 + 0.1 * Math.min(1, Math.abs(car.slip) / 0.6) : 0, 0.05);
     set(this.rainG.gain, 0.085 + 0.02 * f);
     // tráfico cercano: whoosh al cruzarse a alta velocidad relativa, bocina de taxis/colectivos que se acercan por delante
     const fx = -Math.sin(car.theta), fz = -Math.cos(car.theta), pvx = fx * car.v, pvz = fz * car.v;
