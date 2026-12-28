@@ -82,6 +82,7 @@ def finalize(m, preview_view=None, ground=True, damage=None, post=None, draco=Fa
         if not bm.faces: continue
         sp = m.spec[key]; base = key.split('@')[0]
         me = bpy.data.meshes.new(key); bm.to_mesh(me); bm.free()
+        if base in getattr(m, 'tex', {}): m.texfn[0](me, m.tex[base]['scale'])
         ob = bpy.data.objects.new(key, me); bpy.context.collection.objects.link(ob); objs.append(ob)
         ob['mat'] = base; ob['key'] = key; ob['grp'] = key.split('@')[1] if '@' in key else ''
         if base not in mcache:
@@ -89,6 +90,7 @@ def finalize(m, preview_view=None, ground=True, damage=None, post=None, draco=Fa
             b.inputs['Base Color'].default_value = (*hexc(sp['color']), 1); b.inputs['Metallic'].default_value = sp['metal']; b.inputs['Roughness'].default_value = sp['rough']
             if sp['emit'] is not None:
                 b.inputs['Emission Color'].default_value = (*hexc(sp['emit']), 1); b.inputs['Emission Strength'].default_value = sp['strength']
+            if base in getattr(m, 'tex', {}): tx = m.tex[base]; m.texfn[1](mt, b, tx['base'], tx['normal'], tx['nstr'], tx['coat'])
             mcache[base] = mt
         me.materials.append(mcache[base])
     # base en z=0 (el punto más bajo es el fondo de los neumáticos)
@@ -314,6 +316,7 @@ def make_damage_mask(path, N=512):
     bpy.data.images.remove(img)
 
 def render_preview(name, cam_loc, target, size=(900, 560)):
+    if name == 'cockpit': return interior_previews()
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 40; sc.cycles.device = 'CPU'; sc.cycles.use_denoising = False
     sc.render.resolution_x, sc.render.resolution_y = size
     w = bpy.data.worlds.new('w'); w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (0.02, 0.04, 0.07, 1); sc.world = w
@@ -960,163 +963,7 @@ HOOD_NX, HOOD_NY = 28, 44
 def hood_z(x, y): return 0.895 - 0.085 * ((y - 0.98) / 1.17) + 0.05 * (abs(x) / 0.8) ** 2 + 0.028 * math.exp(-(x / 0.16) ** 2)
 def hood_hw(y): return 0.84 - 0.16 * ((y - 0.98) / 1.17) ** 2
 
-def cockpit():
-    m = Model('cockpit'); mats_common(m); W = lambda b, g: wkey(m, b, g)
-    m.mat('leather', 0x17181c, 0.0, 0.55); m.mat('alcantara', 0x0d0e10, 0.0, 0.92); m.mat('carbon', 0x0b0b0d, 0.55, 0.32, bevel=False)
-    m.mat('aluminum', 0xa4a8af, 1.0, 0.28); m.mat('plastic', 0x1c1d21, 0.0, 0.6); m.mat('stitch', 0x9a1e22, 0.0, 0.7, bevel=False)
-    m.mat('paint_hood', 0x8e1b1b, 0.2, 0.35, bevel=False); m.mat('mirror_housing', 0x1d2026, 0.3, 0.45)
-    m.mat('emit_btn', 0xff9a3c, 0, 0.5, 0xff8a2a, 0.9, False); m.mat('emit_btn_w', 0xcfe4ff, 0, 0.5, 0xbcd8ff, 0.7, False); m.mat('emit_red', 0xff3030, 0, 0.5, 0xff2020, 0.8, False)
-    m.mat('glass_front', 0x0a1218, 0.0, 0.05, bevel=False); m.mat('glass_side', 0x0a1218, 0.0, 0.05, bevel=False)
-    for k in ('dash_screen', 'mirror_center', 'mirror_left', 'mirror_right'): m.mat(k, 0x101418, 0.0, 0.2, bevel=False)
-    # ---- tablero (cuero) con visera de instrumentos, boca de ventilación y costuras ----
-    box(m, 'leather', (0, 0.68, 0.875), (1.9, 0.72, 0.09)); box(m, 'leather', (0, 0.99, 0.925), (1.9, 0.12, 0.07), Matrix.Rotation(0.35, 4, 'X'))
-    box(m, 'leather', (-0.36, 0.58, 0.975), (0.66, 0.36, 0.13)); box(m, 'leather', (-0.36, 0.43, 1.12), (0.62, 0.12, 0.045), Matrix.Rotation(-0.35, 4, 'X'))
-    box(m, 'alcantara', (0, 0.52, 0.66), (1.8, 0.5, 0.30)); box(m, 'alcantara', (-0.36, 0.31, 0.78), (0.8, 0.18, 0.18))
-    box(m, 'stitch', (0, 0.325, 0.9), (1.86, 0.006, 0.006)); box(m, 'stitch', (0, 0.33, 0.84), (1.86, 0.006, 0.006)); box(m, 'stitch', (-0.36, 0.397, 1.1), (0.58, 0.006, 0.006))
-    for x in (-0.82, 0.12, 0.62):
-        box(m, 'black_matte', (x, 0.4, 0.89), (0.2, 0.05, 0.06)); box(m, 'aluminum', (x, 0.372, 0.89), (0.21, 0.006, 0.065))
-        for k in range(5): box(m, 'aluminum', (x, 0.376, 0.865 + k * 0.012), (0.17, 0.004, 0.004))
-    box(m, 'carbon', (0.36, 0.40, 0.99), (0.36, 0.03, 0.12)); add_text(m, 'emit_btn_w', 'SPORT', (0.36, 0.383, 0.99), 0.03, RX90, 0.002)
-    box(m, 'carbon', (0.0, 0.40, 0.73), (0.34, 0.03, 0.18))
-    for i in range(6): box(m, 'emit_btn' if i % 2 else 'emit_btn_w', (-0.12 + i * 0.048, 0.384, 0.76), (0.026, 0.006, 0.02))
-    for i in range(4): box(m, 'aluminum', (-0.1 + i * 0.07, 0.384, 0.69), (0.045, 0.01, 0.045))
-    # ---- cuadro: marco aluminio + pantalla viva ----
-    sc = Vector((-0.36, 0.395, 0.995)); rot = Matrix.Rotation(-0.30, 3, 'X')
-    box(m, 'aluminum', sc + Vector((0, 0.003, 0.105)), (0.60, 0.012, 0.012), Matrix.Rotation(-0.30, 4, 'X'))
-    mirror_quad(m, 'dash_screen', sc, 0.56, 0.19, 0.0, -0.30)
-    # ---- parabrisas: vidrio + marco + pilares A + techo ----
-    BL, BR, TR, TL = (-0.86, 1.0, 0.93), (0.86, 1.0, 0.93), (0.68, 0.34, 1.42), (-0.68, 0.34, 1.42)
-    grid_quad(m, 'glass_front', (BL, BR, TR, TL), 8, 6)
-    bar(m, 'plastic', (-0.90, 1.02, 0.91), (-0.71, 0.33, 1.43), 0.07, 0.075); bar(m, 'plastic', (0.90, 1.02, 0.91), (0.71, 0.33, 1.43), 0.07, 0.075)
-    bar(m, 'alcantara', (-0.89, 1.0, 0.95), (-0.70, 0.34, 1.41), 0.05, 0.08); bar(m, 'alcantara', (0.89, 1.0, 0.95), (0.70, 0.34, 1.41), 0.05, 0.08)
-    bar(m, 'plastic', (-0.72, 0.31, 1.44), (0.72, 0.31, 1.44), 0.07, 0.06)    # larguero superior
-    box(m, 'plastic', (0, 1.0, 0.925), (1.74, 0.05, 0.05))                      # moldura base del parabrisas
-    box(m, 'alcantara', (0, -0.45, 1.445), (1.78, 1.5, 0.05))                   # techo interior
-    box(m, 'alcantara', (0, 0.17, 1.43), (1.5, 0.28, 0.06), Matrix.Rotation(0.15, 4, 'X'))
-    box(m, 'carbon', (0, 0.05, 1.415), (0.5, 0.2, 0.03))                        # consola de techo
-    for sx in (-0.18, 0.18): box(m, 'emit_btn_w', (sx, 0.05, 1.398), (0.04, 0.05, 0.004))
-    for sx in (-0.5, 0.5): box(m, 'alcantara', (sx, 0.22, 1.405), (0.36, 0.3, 0.02))    # viseras
-    # ---- espejo interior ----
-    box(m, 'black_matte', (-0.04, 0.66, 1.31), (0.30, 0.045, 0.095)); box(m, 'black_matte', (-0.04, 0.60, 1.31), (0.285, 0.015, 0.082))
-    bar(m, 'black_matte', (-0.04, 0.64, 1.36), (-0.04, 0.47, 1.405), 0.022, 0.022)
-    mirror_quad(m, 'mirror_center', (-0.04, 0.5915, 1.31), 0.268, 0.07, 0.12, 0.0)
-    # ---- puertas: paneles, marcos de ventanilla, vidrios, manijas, comandos retroiluminados ----
-    for s_, nm in ((-1, 'left'), (1, 'right')):
-        x = s_ * 0.915
-        box(m, 'leather', (x, 0.1, 0.62), (0.11, 1.65, 0.62)); box(m, 'alcantara', (x - s_ * 0.005, 0.1, 0.82), (0.112, 1.5, 0.12))
-        box(m, 'leather', (x, 0.1, 0.945), (0.11, 1.7, 0.05)); box(m, 'stitch', (x - s_ * 0.058, 0.1, 0.915), (0.004, 1.6, 0.006))
-        box(m, 'carbon', (x - s_ * 0.058, 0.05, 0.7), (0.012, 0.5, 0.06)); box(m, 'aluminum', (x - s_ * 0.063, 0.05, 0.7), (0.006, 0.34, 0.022))
-        box(m, 'aluminum', (x - s_ * 0.06, 0.55, 0.78), (0.015, 0.13, 0.04)); box(m, 'black_matte', (x - s_ * 0.058, -0.15, 0.55), (0.012, 0.34, 0.26))
-        for k in range(4): box(m, 'emit_btn', (x - s_ * 0.066, 0.3 + k * 0.034, 0.83), (0.004, 0.022, 0.016))
-        # marco de ventanilla
-        bar(m, 'plastic', (x, 0.92, 0.96), (x - s_ * 0.02, 0.34, 1.42), 0.075, 0.07)
-        bar(m, 'plastic', (x - s_ * 0.02, 0.34, 1.425), (x - s_ * 0.045, -0.52, 1.43), 0.07, 0.065)
-        bar(m, 'plastic', (x - s_ * 0.045, -0.52, 1.43), (x - s_ * 0.01, -0.52, 0.95), 0.08, 0.1)   # pilar B
-        quad(m, 'glass_side', [(x, -0.5, 0.97), (x, 0.9, 0.97), (x, 0.36, 1.41), (x, -0.5, 1.41)] if s_ < 0 else [(x, 0.9, 0.97), (x, -0.5, 0.97), (x, -0.5, 1.41), (x, 0.36, 1.41)])
-        # espejo exterior: carcasa, pie y cara espejada
-        mx, my, mz = s_ * 1.075, (0.78 if s_ < 0 else 0.92), 1.02
-        box(m, 'mirror_housing', (mx, my, mz), (0.10, 0.17, 0.115), Matrix.Rotation(-s_ * 0.2, 4, 'Z')); bar(m, 'black_matte', (s_ * 0.93, my + 0.07, 0.97), (mx - s_ * 0.03, my + 0.02, mz - 0.03), 0.03, 0.025)
-        tgt = Vector((-0.36, 0.05, 1.15)) - Vector((mx, my, mz)); phi = math.atan2(tgt.x, -tgt.y) + (-s_) * 0.08
-        mirror_quad(m, 'mirror_' + nm, (mx - s_ * 0.0 + math.sin(phi) * 0.052, my - math.cos(phi) * 0.052, mz), 0.15, 0.1, phi, 0.0)
-    # ---- cuartos traseros, lunetas y cierre de cabina ----
-    for s_ in (-1, 1):
-        box(m, 'alcantara', (s_ * 0.905, -0.9, 0.95), (0.12, 0.8, 0.9)); box(m, 'plastic', (s_ * 0.88, -0.9, 1.43), (0.1, 0.8, 0.05))
-    box(m, 'alcantara', (0, -1.2, 0.9), (1.9, 0.12, 1.1)); quad(m, 'glass_side', [(0.6, -1.13, 1.0), (-0.6, -1.13, 1.0), (-0.6, -1.13, 1.38), (0.6, -1.13, 1.38)])
-    box(m, 'alcantara', (0, -0.3, 0.2), (1.8, 1.8, 0.04))
-    # ---- asientos (bordes visibles al girar la cabeza) y consola central con palanca ----
-    for sx in (-0.36, 0.36):
-        box(m, 'leather', (sx, -0.42, 0.42), (0.56, 0.5, 0.18)); box(m, 'leather', (sx, -0.74, 0.88), (0.54, 0.15, 0.62), Matrix.Rotation(-0.12, 4, 'X'))
-        box(m, 'leather', (sx, -0.80, 1.28), (0.34, 0.12, 0.2)); box(m, 'carbon', (sx, -0.745, 1.0), (0.3, 0.01, 0.34))
-        for s_ in (-1, 1): box(m, 'leather', (sx + s_ * 0.3, -0.5, 0.58), (0.1, 0.42, 0.28), Matrix.Rotation(s_ * 0.2, 4, 'Y'))
-    box(m, 'leather', (0, 0.02, 0.62), (0.2, 1.25, 0.3)); box(m, 'carbon', (0, 0.12, 0.78), (0.18, 0.5, 0.03))
-    cyl(m, 'aluminum', (0, 0.25, 0.83), 0.012, 0.012, 0.13, 'Z', 12); cyl(m, 'leather', (0, 0.25, 0.915), 0.022, 0.02, 0.06, 'Z', 14)
-    box(m, 'black_matte', (0, -0.25, 0.795), (0.15, 0.28, 0.03)); box(m, 'emit_red', (0, -0.1, 0.81), (0.02, 0.012, 0.004))
-    box(m, 'aluminum', (0, 0.58, 0.7), (0.22, 0.01, 0.01))
-    # ---- columna de dirección + carcasa ----
-    C = Vector((-0.36, 0.25, 1.0)); axis = Vector((0, -math.cos(math.radians(25)), math.sin(math.radians(25))))
-    bar(m, 'plastic', C - axis * 0.02, C + (-axis) * 0.18, 0.1, 0.1); box(m, 'black_matte', C + (-axis) * 0.14 + Vector((0, 0, -0.04)), (0.14, 0.16, 0.1))
-    # ---- limpiaparabrisas ----
-    for nm, bx in (('wiper_l', -0.62), ('wiper_r', 0.0)):
-        L = 0.6 if nm == 'wiper_l' else 0.5
-        nrm = Vector((0, 0.58, 0.81)); base = Vector((bx, 0.985, 0.935)) + nrm * 0.012
-        box(m, W('black_matte', nm), base + Vector((L / 2, 0, 0)), (L, 0.014, 0.014)); box(m, W('black_matte', nm), base + Vector((L / 2 + 0.02, 0.01, 0.006)), (L - 0.04, 0.008, 0.02))
-    # ---- capó visible (hood_view): grilla con UV-less + nervaduras ----
-    bm = m.bm('paint_hood'); hv = []
-    for j in range(HOOD_NY + 1):
-        y = 0.98 + 1.17 * j / HOOD_NY; hw = hood_hw(y); row = []
-        for i in range(HOOD_NX + 1):
-            x = -hw + 2 * hw * i / HOOD_NX; row.append(bm.verts.new((x, y, hood_z(x, y))))
-        hv.append(row)
-    for j in range(HOOD_NY):
-        for i in range(HOOD_NX): bm.faces.new((hv[j][i], hv[j][i + 1], hv[j + 1][i + 1], hv[j + 1][i]))
-    for sx in (-0.13, 0.13):
-        for j in range(8): y0 = 1.2 + j * 0.085; box(m, 'carbon', (sx, y0, hood_z(sx, y0) + 0.004), (0.07, 0.05, 0.008))
-    # ---- volante (objeto separado: eje local Z = columna; pivote en el eje) ----
-    R = 0.18
-    torus(m, W('leather', 'steering_wheel'), (0, 0, 0), R, 0.018, 'Z', 40, 10); torus(m, W('stitch', 'steering_wheel'), (0, 0, 0.0), R + 0.0, 0.004, 'Z', 48, 4)
-    box(m, W('carbon', 'steering_wheel'), (0, R - 0.002, 0), (0.05, 0.036, 0.04)); box(m, W('stitch', 'steering_wheel'), (0, R + 0.006, 0.0), (0.012, 0.012, 0.042))
-    cyl(m, W('black_matte', 'steering_wheel'), (0, 0, 0.012), 0.06, 0.05, 0.05, 'Z', 24); cyl(m, W('aluminum', 'steering_wheel'), (0, 0, 0.04), 0.036, 0.036, 0.004, 'Z', 24)
-    for ang in (0, 180, 270):
-        a = math.radians(ang); d = Vector((math.cos(a), math.sin(a), 0))
-        bar(m, W('carbon', 'steering_wheel'), d * 0.04 + Vector((0, 0, 0.004)), d * (R - 0.012) + Vector((0, 0, 0.004)), 0.032, 0.02)
-        if ang in (0, 180):
-            for k in range(2): box(m, W('emit_btn', 'steering_wheel'), d * (0.09 + k * 0.032) + Vector((0, 0.0, 0.019)), (0.018, 0.018, 0.005))
-    box(m, W('aluminum', 'steering_wheel'), (-0.16, -0.02, -0.032), (0.012, 0.09, 0.012)); box(m, W('aluminum', 'steering_wheel'), (0.16, -0.02, -0.032), (0.012, 0.09, 0.012))
-    box(m, W('emit_btn_w', 'steering_wheel'), (0, 0, 0.044), (0.03, 0.03, 0.003))
-
-    # ---- manos del conductor agarrando el volante (9 y 3): giran con el volante; antebrazos con manga oscura ----
-    m.mat('skin', 0xb48463, 0.0, 0.55, bevel=False); m.mat('sleeve', 0x14161a, 0.0, 0.85)
-    for sx in (-1, 1):
-        xr = sx * R
-        box(m, W('skin', 'steering_wheel'), (xr + sx * 0.002, -0.004, 0.034), (0.058, 0.088, 0.03))              # palma sobre el aro
-        for i in range(4):                                                                                         # dedos que rodean el aro
-            yy = -0.036 + i * 0.024
-            box(m, W('skin', 'steering_wheel'), (xr + sx * 0.03, yy, 0.012), (0.02, 0.02, 0.07))
-            box(m, W('skin', 'steering_wheel'), (xr + sx * 0.012, yy, -0.026), (0.05, 0.02, 0.018))
-        box(m, W('skin', 'steering_wheel'), (xr - sx * 0.026, 0.014, 0.036), (0.02, 0.075, 0.022), Matrix.Rotation(sx * 0.2, 4, 'Z'))   # pulgar
-        bar(m, W('skin', 'steering_wheel'), Vector((xr + sx * 0.006, -0.05, 0.05)), Vector((xr + sx * 0.03, -0.1, 0.12)), 0.05, 0.05)   # muñeca
-        bar(m, W('sleeve', 'steering_wheel'), Vector((xr + sx * 0.03, -0.1, 0.11)), Vector((xr + sx * 0.12, -0.3, 0.46)), 0.085, 0.085)   # antebrazo
-
-    # ---- detalles lo-fi: colgante del retrovisor, mate con bombilla, estéreo con pantallita y luces ámbar tenues ----
-    m.mat('pend_blue', 0x6fa3d6, 0.0, 0.55); m.mat('pend_white', 0xe9e6dc, 0.0, 0.6); m.mat('cord', 0x15161a, 0.0, 0.8, bevel=False)
-    m.mat('mate_wood', 0x4b2f1b, 0.0, 0.6); m.mat('mate_rim', 0x9a9ea6, 1.0, 0.3); m.mat('yerba', 0x4f6b2a, 0.0, 0.95, bevel=False)
-    m.mat('stereo_screen', 0x101418, 0.0, 0.2, bevel=False); m.mat('emit_amb', 0xff8a2a, 0, 0.5, 0xff7a1a, 0.55, False)
-    PEND = Vector((-0.04, 0.50, 1.40))   # punto de sujeción en el pie del espejo interior (pivote del péndulo)
-    cyl(m, W('cord', 'pendant'), PEND + Vector((0, 0, -0.07)), 0.0022, 0.0022, 0.14, 'Z', 6)
-    cyl(m, W('pend_blue', 'pendant'), PEND + Vector((0, 0, -0.178)), 0.036, 0.036, 0.008, 'Y', 28)               # escarapela celeste y blanca
-    cyl(m, W('pend_white', 'pendant'), PEND + Vector((0, -0.003, -0.178)), 0.019, 0.019, 0.01, 'Y', 24)
-    cyl(m, W('cord', 'pendant'), PEND + Vector((0, 0, -0.232)), 0.004, 0.004, 0.05, 'Z', 6); cyl(m, W('pend_blue', 'pendant'), PEND + Vector((0, 0, -0.262)), 0.007, 0.007, 0.016, 'Z', 8)
-    MT = Vector((0.0, -0.02, 0.795))   # posavasos central
-    cyl(m, 'black_matte', MT, 0.056, 0.056, 0.02, 'Z', 24); cyl(m, 'mate_wood', MT + Vector((0, 0, 0.06)), 0.038, 0.047, 0.1, 'Z', 24)
-    cyl(m, 'mate_rim', MT + Vector((0, 0, 0.113)), 0.049, 0.049, 0.006, 'Z', 24); cyl(m, 'yerba', MT + Vector((0, 0, 0.116)), 0.043, 0.043, 0.004, 'Z', 20)
-    bar(m, 'mate_rim', MT + Vector((0.012, 0.0, 0.1)), MT + Vector((0.045, 0.035, 0.225)), 0.009, 0.009); box(m, 'mate_rim', MT + Vector((0.047, 0.037, 0.23)), (0.016, 0.016, 0.012))
-    box(m, 'black_matte', (0, 0.381, 0.795), (0.27, 0.008, 0.08)); mirror_quad(m, 'stereo_screen', (0, 0.376, 0.795), 0.23, 0.055, 0.0, 0.0)
-    for sx in (-0.125, 0.125): cyl(m, 'aluminum', (sx, 0.376, 0.795), 0.014, 0.014, 0.012, 'Y', 16)
-    box(m, 'emit_amb', (0, 0.382, 0.655), (0.30, 0.006, 0.008)); box(m, 'emit_amb', (-0.36, 0.345, 0.605), (0.62, 0.006, 0.01))
-    for s_ in (-1, 1): box(m, 'emit_amb', (s_ * 0.855, 0.1, 0.665), (0.006, 1.2, 0.008))
-
-    def post(objs, wobjs):
-        tilt = math.radians(65)
-        for ob in wobjs:
-            if ob.name == 'pendant':   # pivote en el punto de sujeción (el bbox lo había movido al centro)
-                c = Vector(ob.location)
-                for v in ob.data.vertices: v.co += c - PEND
-                ob.location = PEND
-            if ob.name == 'steering_wheel':
-                c = Vector(ob.location)
-                for v in ob.data.vertices: v.co += c   # devuelve el pivote al eje de la columna (las manos/antebrazos desplazaban el centro del bbox)
-                ob.rotation_euler = (tilt, 0, 0); ob.location = C
-        for ob in objs:   # hood_view: Shape Key damage_front (capó doblado, pliegues, hundimiento)
-            if ob['key'] != 'paint_hood': continue
-            ob.shape_key_add(name='Basis'); sk = ob.shape_key_add(name='damage_front'); sk.value = 0.0
-            rnd = random.Random(7)
-            ph = [rnd.uniform(0, 6.28) for _ in range(4)]
-            for v, k in zip(ob.data.vertices, sk.data):
-                x, y, z = v.co; d = max(0.0, min(1.0, (y - 1.05) / 1.0)); d = d * d * (3 - 2 * d)
-                fold = math.sin(y * 21 + ph[0] + x * 4) * 0.045 + math.sin(y * 37 + ph[1]) * 0.012
-                dent = math.exp(-((x - 0.1) ** 2 / 0.09 + (y - 1.85) ** 2 / 0.12))
-                k.co = (x + 0.12 * d * math.sin(y * 9 + ph[2]) * x, y - 0.22 * d, z + d * (fold + 0.06 * math.sin(x * 13 + y * 5 + ph[3])) - 0.14 * dent * d - 0.05 * d * (1 - (abs(x) / 0.84) ** 2))
-    finalize(m, ((-0.36, -1.2, 1.2), (-0.36, 1.5, 0.95)), ground=False, post=post, draco=True, morph=True)
+exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cockpit_v2.py')).read(), 'cockpit_v2.py', 'exec'))   # cockpit() v2
 
 ONLY = os.environ.get('ONLY')
 for f in (player_car, taxi_ba, traffic_sedan, traffic_suv, colectivo_ba, street_lamp, sign_bracket, building_a, building_b, building_c, obelisco, boca_subte, parada_metrobus, building_d, tower_glass, tower_top, tree, traffic_light, kiosco, banco, vereda_modulo, taller_ba, cockpit):
