@@ -1,0 +1,196 @@
+// Audio 100% procedural (Web Audio API, sin archivos externos): motor/turbina, lluvia, whoosh de tráfico, bocinas y radio sintetizada.
+// Se inicializa en la primera interacción del usuario (política de autoplay). Volumen y radio se guardan en localStorage
+// para conectarlos luego al menú de pausa: audio.volume (get/set), audio.station / audio.setStation(i), audio.mute.
+const KEY = 'hovercar.audio';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export const STATIONS = ['Synthwave 9 de Julio', 'Lo-Fi Corrientes', 'Dark Cyberpunk', 'Radio OFF'];
+
+export class GameAudio {
+  constructor() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* sin storage */ }
+    this._volume = clamp(Number(saved.volume ?? 0.7), 0, 1);
+    this.station = Number.isInteger(saved.radio) && saved.radio >= 0 && saved.radio < STATIONS.length ? saved.radio : 0;
+    this.ctx = null; this.ready = false; this.onStation = null;   // onStation(nombre): aviso en el HUD
+    this.thr = 0; this.turbo = 0; this.prev = new Map(); this.hornT = 0; this.stepN = 0;
+    const arm = () => this.init();
+    for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, arm, { passive: true });
+    this._arm = arm;
+  }
+
+  get volume() { return this._volume; }
+  set volume(v) { this._volume = clamp(v, 0, 1); this.save(); if (this.master) this.master.gain.setTargetAtTime(this._volume, this.ctx.currentTime, 0.05); }
+  get stationName() { return STATIONS[this.station]; }
+  save() { try { localStorage.setItem(KEY, JSON.stringify({ volume: this._volume, radio: this.station })); } catch { /* sin storage */ } }
+
+  init() {
+    if (this.ready) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!this.ctx) this.ctx = new AC();
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      if (!this.master) this.build();
+      this.ready = true;
+      for (const ev of ['pointerdown', 'keydown', 'touchstart']) removeEventListener(ev, this._arm);
+      this.setStation(this.station, false);
+    } catch (e) { console.warn('[audio] no se pudo iniciar el AudioContext', e); }
+  }
+
+  build() {
+    const c = this.ctx;
+    this.master = c.createGain(); this.master.gain.value = this._volume;
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+    this.master.connect(comp); comp.connect(c.destination);
+    // buffers de ruido: blanco y marrón (rugido grave)
+    const mk = (brown) => {
+      const b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = b.getChannelData(0); let l = 0;
+      for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; if (brown) { l = (l + 0.02 * w) / 1.02; d[i] = l * 3.5; } else d[i] = w; }
+      return b;
+    };
+    this.white = mk(false); this.brown = mk(true);
+    const loop = (buf, dest) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; s.connect(dest); s.start(); return s; };
+    const gain = (v, dest = this.master) => { const g = c.createGain(); g.gain.value = v; g.connect(dest); return g; };
+    const filt = (type, f, q = 0.7, dest) => { const x = c.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; if (dest) x.connect(dest); return x; };
+    // --- motor / turbina ---
+    this.engGain = gain(0.0);
+    this.engLP = filt('lowpass', 400, 1.2, this.engGain);
+    this.o1 = c.createOscillator(); this.o1.type = 'sawtooth'; this.o2 = c.createOscillator(); this.o2.type = 'triangle';
+    this.whine = c.createOscillator(); this.whine.type = 'sine';
+    this.whineG = gain(0.0, this.master);
+    const g1 = gain(0.5, this.engLP), g2 = gain(0.45, this.engLP);
+    this.o1.connect(g1); this.o2.connect(g2); this.whine.connect(this.whineG);
+    for (const o of [this.o1, this.o2, this.whine]) o.start();
+    // turbo: rugido grave (ruido marrón + sub)
+    this.rumbleG = gain(0.0);
+    loop(this.brown, filt('lowpass', 180, 0.8, this.rumbleG));
+    this.sub = c.createOscillator(); this.sub.type = 'sawtooth'; this.sub.frequency.value = 38; this.sub.connect(filt('lowpass', 120, 0.7, this.rumbleG)); this.sub.start();
+    // --- lluvia constante (ruido filtrado suave) ---
+    this.rainG = gain(0.085);
+    loop(this.white, filt('highpass', 700, 0.5, filt('lowpass', 6500, 0.4, this.rainG)));
+    const rain2 = gain(0.05); loop(this.brown, filt('bandpass', 400, 0.4, rain2)); // retumbar lejano de ciudad
+    // --- radio: bus con filtro y delay ---
+    this.radio = c.createGain(); this.radio.gain.value = 0.0;
+    const rl = filt('lowpass', 7000, 0.5, this.master); this.radio.connect(rl);
+    const dl = c.createDelay(1); dl.delayTime.value = 0.3; const fb = gain(0.28, dl); dl.connect(fb); this.radio.connect(dl); dl.connect(rl);
+    this.timer = setInterval(() => this.tick(), 30);
+  }
+
+  // ---- utilidades de síntesis ----
+  osc(type, f, t, dur, vol, dest, { atk = 0.005, cut = 0, q = 0.7, detune = 0 } = {}) {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.value = f; o.detune.value = detune;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let out = o;
+    if (cut) { const x = c.createBiquadFilter(); x.type = 'lowpass'; x.frequency.value = cut; x.Q.value = q; o.connect(x); out = x; }
+    out.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
+  }
+  noise(t, dur, vol, type, f, dest, q = 1) {
+    const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), x = c.createBiquadFilter();
+    s.buffer = this.white; x.type = type; x.frequency.value = f; x.Q.value = q;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(x); x.connect(g); g.connect(dest); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  }
+  kick(t, v = 0.55, dest = this.radio) {
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.3);
+  }
+  snare(t, v = 0.22, f = 2200) { this.noise(t, 0.16, v, 'bandpass', f, this.radio, 0.8); this.osc('triangle', 190, t, 0.1, v * 0.6, this.radio); }
+  hat(t, v = 0.06, dur = 0.04) { this.noise(t, dur, v, 'highpass', 7500, this.radio, 0.5); }
+
+  // ---- radio: secuenciador con lookahead (corcheas/semicorcheas programadas con tiempo de audio) ----
+  setStation(i, toast = true) {
+    this.station = ((i % STATIONS.length) + STATIONS.length) % STATIONS.length; this.save();
+    this.stepN = 0; this.nextT = 0;
+    if (this.ready) this.radio.gain.setTargetAtTime(this.station === 3 ? 0 : 0.8, this.ctx.currentTime, 0.08);
+    if (toast) this.onStation?.(this.stationName);
+  }
+  nextStation() { if (!this.ready) { this.init(); } this.setStation(this.station + 1); }
+  tick() {
+    const c = this.ctx;
+    if (!c || c.state !== 'running' || this.station === 3) return;
+    const bpm = [108, 76, 92][this.station], sp = 60 / bpm / 4;
+    if (!this.nextT || this.nextT < c.currentTime - 0.5) this.nextT = c.currentTime + 0.06;
+    while (this.nextT < c.currentTime + 0.2) {
+      const s = this.stepN % 16, bar = Math.floor(this.stepN / 16);
+      let t = this.nextT;
+      if (this.station === 1 && s % 2) t += sp * 0.35;   // swing lo-fi
+      [this.synthwave, this.lofi, this.dark][this.station].call(this, s, bar, t, sp);
+      this.stepN++; this.nextT += sp;
+    }
+  }
+  synthwave(s, bar, t, sp) {
+    const root = [55, 43.65, 65.41, 49][bar % 4], ch = [[220, 261.63, 329.63], [174.61, 220, 261.63], [261.63, 329.63, 392], [196, 246.94, 293.66]][bar % 4];
+    if (s % 4 === 0) this.kick(t);
+    if (s === 4 || s === 12) this.snare(t);
+    if (s % 2 === 0) this.hat(t, s % 4 === 2 ? 0.08 : 0.04);
+    if (s % 2 === 0) this.osc('sawtooth', root, t, sp * 1.8, 0.16, this.radio, { cut: 500 + (s % 8 === 0 ? 500 : 0) });
+    this.osc('square', ch[[0, 1, 2, 1][s % 4]] * 2, t, sp * 1.4, 0.035, this.radio, { cut: 2600, atk: 0.01 });
+    if (s === 0) for (const f of ch) for (const d of [-9, 9]) this.osc('sawtooth', f, t, sp * 15, 0.022, this.radio, { cut: 1100, atk: 0.5, detune: d });
+    if (s === 8 && bar % 2) this.osc('sawtooth', ch[2] * 2, t, sp * 3.5, 0.05, this.radio, { cut: 3000, atk: 0.02 });
+  }
+  lofi(s, bar, t, sp) {
+    const CH = [[146.83, 174.61, 220, 261.63, 329.63], [196, 246.94, 293.66, 349.23], [130.81, 164.81, 196, 246.94], [110, 130.81, 164.81, 196]][bar % 4];
+    if (s === 0 || s === 7 || s === 10) this.kick(t, 0.38);
+    if (s === 4 || s === 12) this.snare(t, 0.1, 1500);
+    if (s % 2 === 0) this.hat(t, 0.025, 0.03);
+    if (Math.random() < 0.4) this.noise(t, 0.012, 0.03, 'highpass', 3000, this.radio);   // crujido de vinilo
+    if (s === 0 || s === 10) CH.forEach((f, k) => { const tt = t + k * 0.018; this.osc('sine', f, tt, sp * (s ? 5 : 9), 0.05, this.radio, { cut: 1500, atk: 0.02 }); this.osc('triangle', f * 2, tt, sp * 4, 0.018, this.radio, { cut: 1200, atk: 0.03 }); });
+    if (s === 0 || s === 6 || s === 10) this.osc('sine', CH[0] / 2, t, sp * 3, 0.2, this.radio, { cut: 400 });
+    if (s % 4 === 2 && Math.random() < 0.4) this.osc('sine', [440, 523.25, 587.33, 659.25, 783.99][(Math.random() * 5) | 0], t, sp * 3, 0.05, this.radio, { cut: 2000, atk: 0.01 });
+  }
+  dark(s, bar, t, sp) {
+    if (s % 4 === 0) this.kick(t, 0.65);
+    if (s === 12) this.snare(t, 0.2, 1200);
+    this.hat(t, 0.02 + Math.random() * 0.04, 0.03);
+    if (s % 2 === 0) this.osc('sawtooth', 41.2 * (s % 8 === 6 ? 1.19 : 1), t, sp * 1.7, 0.2, this.radio, { cut: 220 + (s % 4 === 0 ? 700 : 150), q: 4 });
+    if (s === 0 && bar % 2 === 0) for (const [f, d] of [[41.2, -7], [61.7, 6], [82.4, 0]]) this.osc('sawtooth', f, t, sp * 31, 0.05, this.radio, { cut: 260, atk: 1.2, detune: d });
+    if ((s === 6 || s === 14) && Math.random() < 0.6) this.osc('square', 622 + Math.random() * 80, t, 0.25, 0.03, this.radio, { cut: 2400, q: 6 });
+    if (s === 0 && bar % 4 === 3) for (const f of [329.63, 349.23]) this.osc('sawtooth', f, t, sp * 6, 0.05, this.radio, { cut: 900, atk: 0.03 });
+  }
+
+  // ---- por frame: motor, whoosh y bocinas ----
+  update(dt, car, traffic, input) {
+    if (!this.ready || this.ctx.state !== 'running') return;
+    const c = this.ctx, now = c.currentTime, kmh = Math.abs(car.v) * 3.6, f = clamp(kmh / 200, 0, 1);
+    this.thr += ((input.throttle ? 1 : 0) - this.thr) * Math.min(1, 5 * dt);
+    this.turbo += ((car.turbo ? 1 : 0) - this.turbo) * Math.min(1, 6 * dt);
+    const pitch = 1 + this.turbo * 0.22, base = (52 + 120 * f + 26 * this.thr) * pitch;
+    const set = (p, v, tc = 0.06) => p.setTargetAtTime(v, now, tc);
+    set(this.o1.frequency, base); set(this.o2.frequency, base * 2.01);
+    set(this.whine.frequency, (380 + 1500 * f + 220 * this.thr) * pitch);
+    set(this.engLP.frequency, 260 + 2400 * f + 500 * this.thr);
+    set(this.engGain.gain, 0.05 + 0.14 * f + 0.05 * this.thr);
+    set(this.whineG.gain, 0.006 + 0.03 * f);
+    set(this.rumbleG.gain, this.turbo * 0.5); set(this.sub.frequency, 36 + 10 * this.turbo);
+    set(this.rainG.gain, 0.085 + 0.02 * f);
+    // tráfico cercano: whoosh al cruzarse a alta velocidad relativa, bocina de taxis/colectivos que se acercan por delante
+    const fx = -Math.sin(car.theta), fz = -Math.cos(car.theta), pvx = fx * car.v, pvz = fz * car.v;
+    this.hornT -= dt;
+    for (const v of traffic.cars) {
+      const dx = v.x - car.x, dz = v.z - car.z, d = Math.hypot(dx, dz), p = this.prev.get(v);
+      this.prev.set(v, d);
+      if (p === undefined) continue;
+      const cvx = -Math.sin(v.th) * v.v, cvz = -Math.cos(v.th) * v.v, rel = Math.hypot(pvx - cvx, pvz - cvz);
+      if (p < 9 && d > p && rel > 12 && !(v.wh > now)) {   // mínimo de distancia superado: pasó junto al auto
+        v.wh = now + 1; this.whoosh(clamp(rel / 45, 0.25, 1) * clamp(1.2 - p / 9, 0.3, 1), dx * -fz + dz * fx);
+      }
+      const big = v.ty.def.model === 'hover_taxi' || v.ty.def.model === 'colectivo_futurista';
+      if (big && this.hornT <= 0 && d < 11 && car.v > 6 && (dx * fx + dz * fz) / (d || 1) > 0.6) { this.horn(v.ty.def.model === 'colectivo_futurista'); this.hornT = 3; }
+    }
+  }
+  whoosh(v, side) {
+    const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), x = c.createBiquadFilter(), g = c.createGain(), pan = c.createStereoPanner();
+    s.buffer = this.white; x.type = 'bandpass'; x.Q.value = 1.4;
+    x.frequency.setValueAtTime(500, t); x.frequency.exponentialRampToValueAtTime(2600, t + 0.28); x.frequency.exponentialRampToValueAtTime(700, t + 0.7);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.35 * v, t + 0.22); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+    pan.pan.value = clamp(side * 0.2, -0.8, 0.8);
+    s.connect(x); x.connect(g); g.connect(pan); pan.connect(this.master); s.start(t, Math.random()); s.stop(t + 0.8);
+  }
+  horn(big) {
+    const t = this.ctx.currentTime, f = big ? [233, 294] : [370, 466], len = big ? 0.5 : 0.28;
+    for (const hz of f) for (const [a, b] of [[0, len], [len + 0.12, len * 0.8]]) this.osc('square', hz, t + a, b, 0.07, this.master, { cut: 1800, atk: 0.01 });
+  }
+}

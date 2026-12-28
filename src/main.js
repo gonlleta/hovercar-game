@@ -13,6 +13,7 @@ import { NightLights } from './lights.js';
 import { PlanarReflection } from './reflection.js';
 import { collide, zoneName, POIS } from './map.js';
 import { MapUI } from './mapui.js';
+import { GameAudio } from './audio.js';
 
 const { renderer, scene, camera, updateCamera, resize } = createScene();
 renderer.info.autoReset = false;
@@ -25,13 +26,14 @@ car.setPose(14, 24, 0);   // arranca en la 9 de Julio, mirando al Obelisco
 world.stream(14, 24, 999);
 const lights = new NightLights(scene), atmosphere = new Atmosphere(scene);
 const post = createPost(renderer, scene, camera);
-const hud = new Hud();
+const audio = new GameAudio(), hud = new Hud();
+audio.onStation = n => hud.toast(n);
 const mapui = new MapUI({
   onTeleport: p => { car.setPose(p.pose.x, p.pose.z, p.pose.h); mapui.toggle(false); input.locked = false; },
   onDestination: p => { world.setBeacon(p.bx, p.bz); dest = { ...p }; mapui.toggle(false); input.locked = false; },
 });
 const setMap = open => { input.locked = mapui.toggle(open); };
-const input = new Input({ onMap: () => setMap(), onEsc: () => mapui.open && setMap(false) });
+const input = new Input({ onRadio: () => audio.nextStation(), onMap: () => setMap(), onEsc: () => mapui.open && setMap(false) });
 let dest = null;
 
 // Calidad Alta / Media: ajusta pixel ratio, resolución del reflejo y bloom (se recuerda en localStorage; ?q=media la fuerza)
@@ -65,6 +67,7 @@ function frame() {
   if (car.bumped > 0.6) shake = Math.max(shake, 0.15);
   const speed = Math.abs(car.v) * 3.6;
   world.stream(car.x, car.z);
+  audio.update(dt, car, traffic, input);
   world.update(now0 || performance.now() / 1000);
   lights.update(world, car.x, car.z);
   const yaw = updateCamera(car, Math.abs(car.v) / 42, dt, collide);
@@ -98,5 +101,5 @@ function frame() {
   requestAnimationFrame(frame);
 }
 frame();
-window.__game = { get speed() { return Math.abs(car.v) * 3.6; }, car, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
+window.__game = { audio, get speed() { return Math.abs(car.v) * 3.6; }, car, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
 document.getElementById('loading')?.remove();

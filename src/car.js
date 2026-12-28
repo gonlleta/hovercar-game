@@ -51,7 +51,7 @@ function buildPlayerModel() {
   return g;
 }
 
-const VMAX = 42, VREV = -11;   // m/s (≈150 km/h adelante)
+const VMAX = 42, VMAX_TURBO = 56, VREV = -11;   // m/s (≈150 km/h adelante)
 
 // Auto del jugador en conducción libre: rumbo θ (adelante = (-sinθ, -cosθ)), velocidad con signo, giro suavizado,
 // inclinación lateral (banking) y colisiones suaves contra manzanas, medianas, Obelisco y bordes del circuito.
@@ -109,11 +109,14 @@ export class Car {
   update(dt, input, collide, throttleOn = input.throttle) {
     this.t += dt;
     const brakeOn = input.brake;
-    if (throttleOn) this.v += (this.v < 0 ? 40 : 24 * Math.max(0.12, 1 - this.v / VMAX)) * dt;
+    this.turbo = !!input.turbo && throttleOn && this.v > 5;   // turbo (Shift): más aceleración y tope más alto
+    const vmax = this.turbo ? VMAX_TURBO : VMAX;
+    if (throttleOn) this.v += (this.v < 0 ? 40 : (this.turbo ? 34 : 24) * Math.max(0.12, 1 - this.v / vmax)) * dt;
     if (brakeOn) this.v -= (this.v > 0.5 ? 42 : 14) * dt;
     if (!throttleOn && !brakeOn) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 4 * dt);
     this.v *= Math.exp(-0.05 * dt);
-    this.v = THREE.MathUtils.clamp(this.v, VREV, VMAX);
+    if (!this.turbo && this.v > VMAX) this.v = Math.max(VMAX, this.v - 10 * dt);
+    this.v = THREE.MathUtils.clamp(this.v, VREV, VMAX_TURBO);
     this.steer += (input.steer - this.steer) * Math.min(1, 7 * dt);
     const sp = Math.abs(this.v), dir = this.v >= 0 ? 1 : -1;
     const targetOmega = this.steer * 1.75 * Math.min(1, sp / 7) / (1 + sp / 32) * dir;
