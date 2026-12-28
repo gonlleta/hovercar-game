@@ -3,12 +3,16 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
-  "type":"module","scripts": {"dev":"vite --host 0.0.0.0","build":"vite build",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
-  "type": "commonjs",
   "dependencies": {
+    "n8ao": "^2.1.2",
+    "postprocessing": "^6.39.6",
     "three": "^0.188.0"
   },
   "devDependencies": {

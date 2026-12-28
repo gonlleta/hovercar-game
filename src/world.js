@@ -13,8 +13,8 @@ const TINT = new Set(['concrete', 'trim']);  // piezas de los módulos que toman
 const WHITE = new THREE.Color(1, 1, 1);
 const LAMP_COL = new THREE.Color(1, 0.72, 0.42);
 const hsl = (h, s, l) => new THREE.Color().setHSL(h, s, l);
-const LABELS = [['TEATRO', '#ff3aa8'], ['PIZZERÍA', '#ff9a30'], ['CAFÉ', '#ffd34a'], ['LIBRERÍA', '#30e8ff'], ['KIOSCO 24 HS', '#7dff6a'], ['EMPANADAS', '#ff6a3a'], ['HOTEL', '#b060ff'], ['BAR 24', '#ff30c8']];
-const TOWN_LABELS = [['PIZZA', '#ff9a30'], ['BAR 24', '#ff30c8'], ['HOTEL', '#30e8ff'], ['CAFÉ', '#7dff6a'], ['RADIO', '#b060ff']];
+const LABELS = [['TEATRO', '#d98f9c'], ['PIZZERÍA', '#e0a458'], ['CAFÉ', '#e8d29a'], ['LIBRERÍA', '#a9cdd4'], ['KIOSCO 24 HS', '#a8cf9c'], ['EMPANADAS', '#d98a62'], ['HOTEL', '#c4b4d6'], ['BAR 24', '#e0b0a0']];
+const TOWN_LABELS = [['PIZZA', '#e0a458'], ['BAR 24', '#e0b0a0'], ['HOTEL', '#a9cdd4'], ['CAFÉ', '#e8d29a'], ['RADIO', '#c4b4d6']];
 const MODELS = ['building_a', 'building_b', 'building_c', 'building_d', 'tower_glass', 'tower_top', 'street_lamp', 'boca_subte', 'parada_metrobus',
   'tree', 'traffic_light', 'kiosco', 'banco', 'vereda_modulo'];
 
@@ -37,7 +37,7 @@ class Batch {
     for (const e of this.map.values()) {
       const im = new THREE.InstancedMesh(e.geo, e.mat, e.m.length);
       e.m.forEach((m, i) => { im.setMatrixAt(i, m); if (e.colored) im.setColorAt(i, e.c[i]); });
-      im.computeBoundingSphere(); group.add(im);
+      im.castShadow = true; im.computeBoundingSphere(); group.add(im);
     }
   }
 }
@@ -113,7 +113,7 @@ export class World {
       const mat = asphaltMaterial(len, this.reflection, { width: wid, plain: true, tint });
       const g = new THREE.PlaneGeometry(wid, len).rotateX(-Math.PI / 2);
       if (alongX) { g.rotateY(Math.PI / 2); mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -1; }
-      return new THREE.Mesh(g, mat);
+      const rm = new THREE.Mesh(g, mat); rm.receiveShadow = true; return rm;
     };
     for (const s of XS) { const m = mk(2 * HALF.z, 2 * s.hw, s.kind, false); m.position.set(s.c, 0.03, 0); this.flat.add(m); }
     for (const s of ZS) { const m = mk(2 * HALF.x, 2 * s.hw, s.kind, true); m.position.set(0, 0.03, s.c); this.flat.add(m); }
@@ -170,11 +170,11 @@ export class World {
   }
 
   buildMedians() {
-    const glow = emissiveMaterial(1, 0.5); glow.color.setRGB(0.08, 0.5, 0.8);
+    const glow = emissiveMaterial(1, 0.5); glow.color.setRGB(0.1, 0.35, 0.5);
     for (const m of MEDIANS) {
       const w = m.x1 - m.x0, d = m.z1 - m.z0;
       const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), this.slabMat(w, d));
-      slab.position.set((m.x0 + m.x1) / 2, 0.08, (m.z0 + m.z1) / 2); this.root.add(slab);
+      slab.position.set((m.x0 + m.x1) / 2, 0.08, (m.z0 + m.z1) / 2); slab.receiveShadow = true; this.root.add(slab);
       for (const x of [m.x0 + 0.1, m.x1 - 0.1]) {
         const s = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, d - 0.4), glow); s.position.set(x, 0.24, (m.z0 + m.z1) / 2); this.root.add(s);
       }
@@ -188,7 +188,7 @@ export class World {
   buildBlock(b) {
     const w = b.x1 - b.x0, d = b.z1 - b.z0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, g = this.cur.group;
     const slab = new THREE.Mesh(this.cached(`sg${Math.round(w)}x${Math.round(d)}`, () => new THREE.BoxGeometry(w, 0.2, d)), this.slabMat(w, d));
-    slab.position.set(cx, 0.05, cz); g.add(slab);
+    slab.position.set(cx, 0.05, cz); slab.receiveShadow = true; g.add(slab);
     if (b.inner) { // relleno oscuro para que no se vea el vacío entre las filas de edificios
       const fill = new THREE.Mesh(this.cached(`fg${Math.round(w)}x${Math.round(d)}`, () => new THREE.BoxGeometry(w - 2 * (SW + 7), 16, d - 2 * (SW + 7))), this.fillM);
       fill.position.set(cx, 8, cz); g.add(fill);
@@ -268,7 +268,7 @@ export class World {
     // ventanas emisivas (3 vanos por módulo), variando encendidas / apagadas
     for (let rr = 0; rr < Math.min(rows, 18); rr++) for (let c = 0; c < 3; c++) {
       const k = r(); if (k > 0.72) continue;
-      const wc = k < 0.3 ? new THREE.Color(1.6, 1.2, 0.6) : k < 0.55 ? new THREE.Color(0.5, 1.4, 1.9) : new THREE.Color(1.5, 1.35, 1.15);
+      const wc = k < 0.3 ? new THREE.Color(0.95, 0.7, 0.4) : k < 0.55 ? new THREE.Color(0.62, 0.78, 0.9) : new THREE.Color(0.95, 0.88, 0.74);
       ch.add('win', this.planeW || (this.planeW = new THREE.PlaneGeometry(1, 1)), this.winM, child(base, (-12.5 / 3 + c * 12.5 / 3) * sxm, 3 + rr * 3.4 + 0.8, glass ? 0.12 : 0.04, 1.8, 1.7, 1), wc);
     }
     // carteles: marquesinas luminosas (Corrientes) y banderas verticales con soporte mecánico
@@ -310,7 +310,7 @@ export class World {
     this.beaconMat = beamMaterial({ color: [0.2, 0.95, 1], intensity: 0.9, edge: 1.6, axis: 0.8 });
     const cone = new THREE.Mesh(beamGeometry, this.beaconMat);
     cone.matrixAutoUpdate = false; cone.matrix.copy(beamMatrix(0, 1.7, 0, 0, 1, 0, 120, 3.2)); cone.frustumCulled = false;
-    const rmat = emissiveMaterial(1, 0.4); rmat.color.setRGB(0.2, 2.2, 3);
+    const rmat = emissiveMaterial(1, 0.4); rmat.color.setRGB(0.3, 0.8, 0.95);
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.12, 8, 40), rmat); this.ring.rotation.x = Math.PI / 2; this.ring.position.y = 0.35;
     this.beacon.add(cone, this.ring); this.scene.add(this.beacon);
   }

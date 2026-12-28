@@ -51,7 +51,7 @@ export const sidewalkMaterial = len => new THREE.MeshStandardMaterial({ ...clone
 export const tiledConcrete = (w, d) => new THREE.MeshStandardMaterial({ ...cloneSet(sets().concrete, w / 6, d / 6), roughness: 1, metalness: 0.05 });
 export const groundMaterial = () => new THREE.MeshStandardMaterial({ color: 0x080a0d, roughness: 0.95, metalness: 0 });
 export function signMaterial(map) {
-  return unmapped(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 2.4, roughness: 0.45, metalness: 0.1 }));
+  return unmapped(new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.45, metalness: 0.1 }));
 }
 
 // Asfalto mojado: el tile se desplaza con el avance del auto (offset de las tres texturas) y el shader mezcla

@@ -21,9 +21,11 @@ import { Drones } from './drones.js';
 import { Storm } from './storm.js';
 import { Damage } from './damage.js';
 import { UI } from './ui.js';
+import { loadEnvironment } from './envmap.js';
 import { loadLook, saveLook, applyLook } from './garage.js';
 
-const { renderer, scene, camera, updateCamera, cycleCamera, resize, hemi, sun, sky } = createScene();
+const { renderer, scene, camera, updateCamera, cycleCamera, resize, hemi, sun, sky, updateShadows } = createScene();
+await loadEnvironment(renderer, scene);   // HDRI nocturno (IBL) antes de crear materiales y autos
 renderer.info.autoReset = false;
 const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
 // Modelos GLB de Blender: si alguno falla, el mundo/tráfico usan un fallback simple y el auto su modelo procedural
@@ -71,15 +73,15 @@ let dest = null;
 
 // Calidad Alta / Media: ajusta pixel ratio, resolución del reflejo y bloom (se recuerda en localStorage; ?q=media la fuerza)
 const QUALITY = {
-  Alta: { dpr: 1.5, reflect: 0.5, bloom: 1, label: 'Calidad: Alta' },
-  Media: { dpr: 1, reflect: 0.33, bloom: 0.8, label: 'Calidad: Media' },
+  Alta: { dpr: 1.5, reflect: 0.5, bloom: 1, ao: true, label: 'Calidad: Alta' },
+  Media: { dpr: 1, reflect: 0.33, bloom: 0.8, ao: false, label: 'Calidad: Media' },
 };
 const qBtn = document.getElementById('quality');
 let quality = new URLSearchParams(location.search).get('q') === 'media' ? 'Media' : (localStorage.getItem('quality') || 'Alta');
 function applyQuality() {
   const q = QUALITY[quality] || QUALITY.Alta;
   renderer.setPixelRatio(Math.min(devicePixelRatio, q.dpr));
-  reflection.scale = q.reflect;
+  reflection.scale = q.reflect; post.ao.enabled = q.ao; car.head.castShadow = q.ao;
   post.bloom.strength = post.baseBloom.strength * q.bloom;
   qBtn.textContent = q.label; localStorage.setItem('quality', quality);
   resize(); post.resize(); reflection.setSize();
@@ -102,6 +104,7 @@ function openGarage() { car.setPose(14, 24, 0.5); car.turboK = 0; car.mesh.visib
 function play() { damage.reset(true); car.setPose(14, 24, 0); car.nitro = 1; car.mesh.visible = true; input.locked = false; input.keys.clear(); world.stream(14, 24, 999); setState('play', null); hud.toast('[M] Mapa · [Esc] Pausa', '◉'); }
 function pause() { input.locked = true; input.keys.clear(); setState('pause', 'pause'); }
 function resume() { input.locked = false; setState('play', null); }
+const SHOT = new URLSearchParams(location.search).get('shot');
 let camT = 0;
 function cinematic(dt) {   // menú: órbita lenta alrededor del Obelisco · garaje: órbita alrededor del auto
   camT += dt; let tx, tz, fov;
@@ -147,6 +150,13 @@ function frame() {
   lights.update(world, fx0 === GHOST ? 0 : car.x, fx0 === GHOST ? 0 : car.z);
   const yaw = sim ? updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide) : state === 'pause' ? lastYaw : cinematic(dt);
   lastYaw = yaw;
+  if (SHOT && sim) {   // ?shot=front|rear|side|drive: planos fijos de verificación visual del auto (sólo para pruebas)
+    if (SHOT === 'drive') { car.v = Math.max(car.v, 24); }
+    else {
+      const [fx, fz] = car.forward, rx = -fz, rz = fx, P = { front: [fx * 5.4 + rx * 1.6, 1.0, fz * 5.4 + rz * 1.6], rear: [-fx * 5.2 + rx * 3.2, 1.5, -fz * 5.2 + rz * 3.2], side: [rx * 6.2, 1.0, rz * 6.2] }[SHOT];
+      camera.position.set(car.x + P[0], P[1], car.z + P[2]); camera.lookAt(car.x, 0.65, car.z); camera.fov = 38; camera.updateProjectionMatrix();
+    }
+  }
   fx.setScale(renderer, camera); if (sim) fx.update(dt, car);
   hud.setNitro(car.nitro, car.turbo, car.nitroLock);
   atmosphere.update(performance.now() / 1000, camera, speed, yaw);
@@ -165,6 +175,7 @@ function frame() {
   const now = performance.now(), perf = now - lastLog > 3000;
   reflection.uniforms.uTime.value = now / 1000;
   if (perf) renderer.info.reset();
+  updateShadows(fx0 === GHOST ? 0 : car.x, fx0 === GHOST ? 0 : car.z);   // shadow map: una vez por frame (el reflejo y la escena lo reutilizan)
   world.cull(camera.position, 85); reflection.render(scene, camera, [world.flat]); world.cull(camera.position, 170); // reflejo planar (0.5x) antes del render principal
   if (perf) stats.reflCalls = renderer.info.render.calls;
   if (perf) { // medición: draw calls de la escena sola y totales con post-procesado
@@ -182,4 +193,5 @@ function frame() {
 frame();
 window.__game = { get state() { return state; }, audio, get speed() { return Math.abs(car.v) * 3.6; }, car, damage, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
 toMenu();
+if (SHOT) play();
 document.getElementById('loading')?.remove();

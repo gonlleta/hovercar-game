@@ -3,8 +3,8 @@ export const GradingShader = {
   name: 'CyberpunkGrading',
   uniforms: {
     tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: [1280, 720] },
-    uContrast: { value: 1.12 }, uSat: { value: 1.08 }, uShadowTint: { value: 1.0 }, uHighTint: { value: 1.0 },
-    uVignette: { value: 0.38 }, uGrain: { value: 0.035 }, uCA: { value: 0.0012 },
+    uContrast: { value: 1.04 }, uSat: { value: 0.92 }, uShadowTint: { value: 0.0 }, uHighTint: { value: 0.0 },
+    uVignette: { value: 0.3 }, uGrain: { value: 0.025 }, uCA: { value: 0.0 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;

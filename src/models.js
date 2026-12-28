@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 
 // Carga de los .glb exportados desde Blender (tools/blender/build_models.py).
 // Si un archivo falla, se devuelve null y el juego sigue con el modelo procedural.
+// GLTFLoader + DRACOLoader: acepta tanto los .glb de Blender (sin comprimir) como modelos descargados con compresión Draco
+// (decoders en public/draco/, copiados de three/examples/jsm/libs/draco/gltf).
 const loader = new GLTFLoader();
+const draco = new DRACOLoader(); draco.setDecoderPath(`${import.meta.env.BASE_URL || '/'}draco/`);
+loader.setDRACOLoader(draco);
 const NAMES = ['player_car', 'traffic_sedan', 'traffic_suv', 'taxi_ba', 'colectivo_ba', 'street_lamp', 'sign_bracket', 'building_a', 'building_b', 'building_c',
   'obelisco', 'boca_subte', 'parada_metrobus',
   'building_d', 'tower_glass', 'tower_top', 'tree', 'traffic_light', 'kiosco', 'banco', 'vereda_modulo'];

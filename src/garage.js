@@ -37,5 +37,5 @@ export function applyLook(car, models, look) {
   if (paint) paint.color.copy(look.body ? new THREE.Color(look.body) : car.orig[paint.name].c);
   const neon = look.neon ? new THREE.Color(look.neon) : null;
   const cal = car.mats?.caliper; if (cal) cal.color.copy(neon || car.orig.caliper.c);
-  if (car.under) car.under.color.copy(neon ? neon.clone().multiplyScalar(1.8) : look.vehicle === 'taxi' ? new THREE.Color(1.6, 1, 0.1) : new THREE.Color(0.2, 1.4, 1.6));
+  if (car.under) car.under.color.copy(neon ? neon.clone().multiplyScalar(1.2) : new THREE.Color(0, 0, 0));   // sin neón elegido: apagado (aspecto de serie)
 }

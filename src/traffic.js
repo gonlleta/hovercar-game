@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { beamGeometry, beamMaterial, beamMatrix } from './beams.js';
 import { bakeParts } from './models.js';
 import { buildGraph } from './map.js';
+import { contactMaterial, contactGeometry } from './contact.js';
 
-const PAINT = [0xff4f6a, 0xffb020, 0x7a5cff, 0x40d080, 0xff7a30, 0x30a0ff].map(c => new THREE.Color(c));
+const PAINT = [0xb8bcc2, 0xe8e8ea, 0x2a2d33, 0x1f3a5c, 0x6b1f26, 0x8a8478].map(c => new THREE.Color(c));   // plata, blanco, grafito, azul oscuro, burdeos, beige
 const UP = new THREE.Vector3(0, 1, 0);
 // tipos de tráfico: modelo, cantidad, pintura teñible, largo medio y círculos de colisión (offsets a lo largo del auto)
 const TYPES = [
@@ -33,11 +34,13 @@ export class Traffic {
         if (tinted) p.material.color.set(0xffffff);
         const im = new THREE.InstancedMesh(p.geometry, p.material, def.n);
         if (tinted) for (let i = 0; i < def.n; i++) im.setColorAt(i, PAINT[i % PAINT.length]);
-        im.frustumCulled = false; scene.add(im);
+        im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; scene.add(im);
         return im;
       });
       return { def, meshes, cars: [] };
     });
+    // sombras de contacto instanciadas (una por auto)
+    this.contact = new THREE.InstancedMesh(contactGeometry(), contactMaterial(0.75), total); this.contact.frustumCulled = false; this.contact.renderOrder = 1; scene.add(this.contact);
     this.beams = new THREE.InstancedMesh(beamGeometry, beamMaterial({ intensity: 0.3 }), total * 2);
     for (let i = 0; i < total; i++) { this.beams.setColorAt(i, new THREE.Color(1, 0.92, 0.75)); this.beams.setColorAt(total + i, new THREE.Color(1, 0.08, 0.12)); }
     this.beams.frustumCulled = false; scene.add(this.beams); this.total = total;
@@ -46,7 +49,7 @@ export class Traffic {
       const c = { ty, slot: i, k: k++, x: 0, z: 0, th: 0, v: 0, vmax: 0, edge: null, next: null, lane: 0, stuck: 0, free: 0 };
       ty.cars.push(c); this.cars.push(c); this.place(c, 0, 0, 20, 300);
     }
-    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1);
+    this._m = new THREE.Matrix4(); this._cm = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1);
   }
   pick(e) { return e.next[(Math.random() * e.next.length) | 0]; }
   // Coloca un auto en una arista aleatoria entre dmin y dmax metros de (cx, cz): mantiene el tráfico cerca del jugador
@@ -119,12 +122,13 @@ export class Traffic {
       q.setFromAxisAngle(UP, c.th);
       m.compose(p.set(c.x, 0, c.z), q, S);
       for (const im of c.ty.meshes) im.setMatrixAt(c.slot, m);
+      this.contact.setMatrixAt(c.k, m.clone().multiply(this._cm.makeScale(2.5, 1, c.ty.def.half * 2 + 0.5).setPosition(0, 0.045, 0)));
       const h = c.ty.def.half, fx = -Math.sin(c.th), fz = -Math.cos(c.th);
       this.beams.setMatrixAt(c.k, beamMatrix(c.x + fx * h, 0.55, c.z + fz * h, fx, -0.06, fz, 15, 3));
       this.beams.setMatrixAt(total + c.k, beamMatrix(c.x - fx * (h + 0.1), 0.6, c.z - fz * (h + 0.1), -fx, 0, -fz, 5, 1.5));
     }
     for (const ty of this.types) for (const im of ty.meshes) im.instanceMatrix.needsUpdate = true;
-    this.beams.instanceMatrix.needsUpdate = true;
+    this.beams.instanceMatrix.needsUpdate = true; this.contact.instanceMatrix.needsUpdate = true;
     return hit;
   }
 }

@@ -7,34 +7,28 @@ export function createScene() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; // lo aplica OutputPass al final del composer
-  renderer.toneMappingExposure = Number(new URLSearchParams(location.search).get('exposure') ?? 1.3);
+  renderer.toneMappingExposure = Number(new URLSearchParams(location.search).get('exposure') ?? 1.0);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(FOG_COLOR);
   scene.fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY); // niebla densa azul-grisácea: funde los edificios lejanos
   const sky = createSky(); scene.add(sky);
   const hemi = new THREE.HemisphereLight(0x6f86a8, 0x0d1016, 0.3); scene.add(hemi);
-  // Environment map nocturno (PMREM): gradiente azul oscuro -> ámbar en el horizonte + paneles suaves y neones atenuados,
-  // para que metales, pintura y vidrios de los .glb tengan reflejos creíbles
-  const env = new THREE.Scene();
-  env.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false,
-    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: `varying vec3 vP; void main(){ float h = vP.y;
-      vec3 top = vec3(0.012,0.025,0.05), hor = vec3(0.30,0.17,0.07), low = vec3(0.01,0.012,0.016);
-      vec3 c = h > 0.0 ? mix(hor, top, pow(h, 0.45)) : mix(hor * 0.3, low, pow(-h, 0.5));
-      gl_FragColor = vec4(c, 1.0); }`,
-  })));
-  const strip = (c, w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c })); m.position.set(x, y, z); env.add(m); };
-  strip(new THREE.Color(1.2, 0.9, 0.6), 30, 0.5, 0.5, 0, 16, -14);   // luminaria alta (ámbar)
-  strip(new THREE.Color(0.25, 0.9, 1.2), 0.5, 22, 0.5, -16, 6, -4);  // neón cian
-  strip(new THREE.Color(1.2, 0.4, 0.7), 0.5, 22, 0.5, 16, 6, -10);   // neón magenta (suave)
-  strip(new THREE.Color(0.5, 0.55, 0.7), 24, 6, 0.4, 0, 12, 18);     // panel difuso frío
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(env, 0.03).texture;
-  scene.environmentIntensity = 0.7;
-  pmrem.dispose();
-  const sun = new THREE.DirectionalLight(0x9ab0d0, 0.3);
-  sun.position.set(-20, 30, -40); scene.add(sun);
+  // IBL: el HDRI se carga con loadEnvironment() (envmap.js) antes de arrancar el juego
+  // Sombras: PCFShadowMap (en three r188 PCFSoft se fusionó en PCF, suavizado con shadow.radius). La 'luna' (luz direccional tenue, azulada, entre nubes) proyecta sombras limpias sobre
+  // una ventana ortográfica de ±34 m que sigue al auto (se ajusta a la grilla de texels para que no parpadee).
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
+  const sun = new THREE.DirectionalLight(0xa8b8d0, 0.55);
+  sun.position.set(-20, 30, -40); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04; sun.shadow.radius = 2.5;
+  Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 140 });
+  scene.add(sun, sun.target);
+  const SUN_OFF = new THREE.Vector3(-30, 50, -45);
+  function updateShadows(x, z) {   // centra la ventana de sombras en (x, z) y marca el shadow map para re-renderizar este frame
+    const t = 68 / sun.shadow.mapSize.x;
+    const sx = Math.round(x / t) * t, sz = Math.round(z / t) * t;
+    sun.target.position.set(sx, 0, sz); sun.position.set(sx + SUN_OFF.x, SUN_OFF.y, sz + SUN_OFF.z);
+    sun.target.updateMatrixWorld(); renderer.shadowMap.needsUpdate = true;
+  }
   const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 500);
   camera.position.set(0, 3, 8);
   // Cámara con 3 vistas (tecla C) y transición suave entre parámetros; sigue el rumbo del auto con yaw suavizado
@@ -57,7 +51,7 @@ export function createScene() {
     cp.x = car.x + sy * dist; cp.z = car.z + cyw * dist;
     if (dist > 2) collide?.(cp, 0.9);
     const tk = car.turboK || 0, tm = performance.now() * 0.001;
-    const shake = 0.03 * tk;   // vibración muy sutil con nitro
+    const shake = 0.012 * tk + 0.006 * speedNorm * speedNorm;   // vibración muy sutil: turbo + irregularidades del asfalto a alta velocidad
     camera.position.set(cp.x + (Math.sin(tm * 53) + Math.sin(tm * 37)) * shake, cur.h + cur.hsn * speedNorm + Math.sin(tm * 61) * shake, cp.z + Math.sin(tm * 43) * shake);
     camera.lookAt(car.x - sy * cur.look, cur.lookY, car.z - cyw * cur.look);
     car.model.visible = dist > 2;   // en la vista capó se oculta la carrocería
@@ -70,5 +64,5 @@ export function createScene() {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   }
-  return { renderer, scene, camera, updateCamera, cycleCamera, resize, hemi, sun, sky };
+  return { renderer, scene, camera, updateCamera, cycleCamera, resize, hemi, sun, sky, updateShadows };
 }

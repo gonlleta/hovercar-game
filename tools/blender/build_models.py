@@ -114,6 +114,9 @@ def finalize(m, preview_view=None, ground=True, damage=None):
     tris = 0
     for o in objs:
         bpy.context.view_layer.objects.active = o; o.select_set(True)
+        if o['mat'] in getattr(m, 'subsurf_mats', ()):   # Subdivision Surface (Catmull-Clark) en piezas orgánicas (carcasa de espejos)
+            md = o.modifiers.new('Subsurf', 'SUBSURF'); md.levels = 2; md.render_levels = 2
+            bpy.ops.object.modifier_apply(modifier=md.name)
         if m.spec[o['key']]['bevel']:  # biseles marcados (limitados por ángulo)
             md = o.modifiers.new('Bevel', 'BEVEL'); md.width = 0.018; md.segments = 2; md.limit_method = 'ANGLE'; md.angle_limit = math.radians(30); md.harden_normals = False
             bpy.ops.object.modifier_apply(modifier=md.name)
@@ -167,7 +170,7 @@ def classify(cfg, mat, c, n):
     x, y, z = c
     if mat == 'glass':
         return 'windshield' if (y > 0.2 and n.y > 0.25 and n.z > 0.3 and abs(x) < 0.9 and z > 0.5) else 'body_main'
-    if abs(x) > 0.93 and z > 0.75 and 0.15 < y < 1.0 and mat in ('black_matte', 'paint', 'paint_red'): return 'mirror_left' if x < 0 else 'mirror_right'
+    if abs(x) > 0.93 and z > 0.75 and 0.15 < y < 1.0 and mat in ('black_matte', 'paint', 'paint_red', 'carbon', 'chrome'): return 'mirror_left' if x < 0 else 'mirror_right'
     if y < cfg['sp_y'] and z > cfg['sp_z']: return 'spoiler_rear'
     if y > cfg['yf'] - 0.55 and z < 0.7: return 'bumper_front'
     if y < cfg['yr'] + 0.45 and z < 0.8: return 'bumper_rear'
@@ -683,7 +686,11 @@ def add_wheels(m, R, w, rim, track, yf, yr, spokes=10, cal=True):
         revolve(m, K('brake_disc'), c, [(-u * .30 * hw, rim * .30), (-u * .30 * hw, rim * .80), (-u * .14 * hw, rim * .80), (-u * .14 * hw, rim * .30)], seg)
         for k in range(spokes):
             a = 2 * math.pi * k / spokes; rad = rim * .60
-            box(m, K('rim'), (cx + u * hw * .50, y - math.sin(a) * rad, R + math.cos(a) * rad), (hw * .30, rim * .075, rim * .62), Matrix.Rotation(a, 4, 'X'))
+            for off in (-0.085, 0.085):   # llanta multirayo: rayos dobles ahusados
+                a2 = a + off
+                box(m, K('rim'), (cx + u * hw * .50, y - math.sin(a2) * rad, R + math.cos(a2) * rad), (hw * .26, rim * .045, rim * .62), Matrix.Rotation(a2, 4, 'X'))
+            ang = a + math.pi / spokes
+            if k < 5: cyl(m, K('chrome'), (cx + u * hw * .74, y - math.sin(2 * math.pi * k / 5) * rim * .17, R + math.cos(2 * math.pi * k / 5) * rim * .17), .016, .016, .02, 'X', 8)   # tuercas
         # discos y cálipers pintados visibles detrás de los rayos (cáliper estático: pertenece a la carrocería)
         if cal: box(m, 'caliper', (cx - u * hw * .22, y + rim * .52, R + rim * .38), (hw * .34, rim * .36, rim * .30), Matrix.Rotation(-.9, 4, 'X'))
         # fondo oscuro del pasarruedas (evita ver a través de la carrocería)
@@ -711,7 +718,12 @@ def car_body(m, S):
             box(m, 'black_matte', (s * hw_ * 1.0, y, zc + 0.02), (0.016, 0.012, (zh_ - zl_) * 0.62))
         for y in S['handles']:
             hw_, zl_, zh_ = _hermite(B, y); box(m, 'chrome', (s * hw_ * 1.0, y, (zl_ + zh_) / 2 + 0.12), (0.03, 0.15, 0.025))
-        mx, my, mz = S['mirror']; box(m, 'black_matte', (s * mx, my, mz), (0.13, 0.10, 0.08)); box(m, 'black_matte', (s * (mx - 0.1), my - 0.02, mz - 0.05), (0.08, 0.05, 0.03))
+        # espejo retrovisor: carcasa de carbono con Subdivision Surface (forma orgánica), cara espejada cromada, pie de apoyo y repetidor LED
+        mx, my, mz = S['mirror']
+        m.mat('carbon', 0x0a0a0c, 0.35, 0.22, bevel=False)
+        box(m, 'carbon', (s * (mx + 0.01), my, mz), (0.17, 0.12, 0.095), Matrix.Rotation(-s * 0.12, 4, 'Z'))
+        box(m, 'chrome', (s * (mx + 0.005), my - 0.058, mz + 0.002), (0.125, 0.006, 0.07), Matrix.Rotation(-s * 0.12, 4, 'Z'))
+        box(m, 'black_matte', (s * (mx - 0.12), my + 0.0, mz - 0.055), (0.12, 0.05, 0.03), Matrix.Rotation(s * 0.25, 4, 'Y'))
 
 def lights(m, S):
     m.mat('emit_head', 0xcfeaff, 0, 0.4, 0xcfeaff, 3.0, False); m.mat('emit_tail', 0xff1426, 0, 0.4, 0xff1426, 2.6, False)
@@ -724,7 +736,12 @@ def lights(m, S):
         yc = yf - 0.10; xc, ph = corner(yc)
         R_ = Matrix.Rotation(-s * ph, 4, 'Z')
         box(m, 'black_matte', (s * xc, yc, hz), (0.34, 0.09, 0.10), R_)                                                   # carcasa óptica
-        box(m, 'emit_head', (s * (xc + 0.01 * ph), yc + 0.025, hz + 0.004), (0.28, 0.06, 0.06), R_)                        # faro LED blanco
+        # carcasa con cámara interior: reflector oscuro cromado, 2 proyectores (aro cromado + lente LED) y tira DRL
+        def at(dx, dy, dz): return tuple(Vector((s * xc, yc, hz)) + R_ @ Vector((s * dx, dy, dz)))
+        box(m, 'metal_dark', at(0, 0.034, 0), (0.30, 0.03, 0.075), R_)
+        for dx in (-0.075, 0.075):
+            cyl(m, 'chrome', at(dx, 0.046, -0.004), 0.040, 0.040, 0.014, 'Y', 20); cyl(m, 'emit_head', at(dx, 0.054, -0.004), 0.030, 0.030, 0.008, 'Y', 20)
+        box(m, 'emit_head', at(0, 0.052, 0.040), (0.29, 0.012, 0.012), R_)                                              # DRL LED blanco
         box(m, 'emit_amber', (s * (xc - 0.0), yc + 0.02, hz - 0.07), (0.20, 0.05, 0.022), R_)
         yc = yr + 0.10; xc, ph = corner(yc)
         R_ = Matrix.Rotation(s * ph, 4, 'Z')
@@ -740,7 +757,7 @@ def exhaust(m, xs, y, z):
     for x in xs: cyl(m, 'chrome', (x, y, z), 0.048, 0.048, 0.2, 'Y', 20); cyl(m, 'black_matte', (x, y - 0.1, z), 0.036, 0.036, 0.02, 'Y', 16)
 
 def sedan_like(name, S, damage=None, extra=None, view=((-3.6, -4.6, 2.0), (0, 0, .6))):
-    m = Model(name); mats_common(m); m.cut_mats = set([S['paint'], 'black_matte', 'taxi_yellow'])
+    m = Model(name); mats_common(m); m.subsurf_mats = {'carbon'}; m.cut_mats = set([S['paint'], 'black_matte', 'taxi_yellow'])
     m.mat(S['paint'], *S['paint_spec'])
     car_body(m, S); lights(m, S); plates(m, S['yf'] + S['plate_dy'], S['plate_zf'], S['yr'] - S['plate_dy'], S['plate_zr'])
     add_wheels(m, *S['wheels'])
