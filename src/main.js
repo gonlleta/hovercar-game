@@ -16,7 +16,7 @@ import { collide, zoneName, POIS } from './map.js';
 import { MapUI } from './mapui.js';
 import { GameAudio } from './audio.js';
 import { Effects } from './effects.js';
-import { Objectives, MISSIONS } from './objectives.js';
+import { Cruise } from './cruise.js';
 import { Signals } from './signals.js';
 import { Drones } from './drones.js';
 import { Storm } from './storm.js';
@@ -53,13 +53,7 @@ const damage = new Damage({ scene, fx, audio, hud, onShake: k => { shake = Math.
 car.onImpact = (nx, nz, into, extra) => { if (state === 'play') damage.impact(nx, nz, into, extra); };
 car.onModel = () => damage.bind(car);
 damage.bind(car);
-const obj = new Objectives(scene, {
-  toast: (t, i) => hud.toast(t, i),
-  onStart: () => { world.clearBeacon(); dest = null; hud.setDest(''); car.v = 0; },
-  onTeleport: s => car.setPose(s.x, s.z, s.h),
-});
 const mapui = new MapUI({
-  missions: MISSIONS, onMission: id => { obj.start(id); mapui.toggle(false); input.locked = false; },
   onTeleport: p => { car.setPose(p.pose.x, p.pose.z, p.pose.h); mapui.toggle(false); input.locked = false; },
   onDestination: p => { world.setBeacon(p.bx, p.bz); dest = { ...p }; mapui.toggle(false); input.locked = false; },
 });
@@ -68,10 +62,10 @@ const taller = new Taller({ scene, models, damage, audio, hud });   // taller me
 const cockpit = new Cockpit({ scene, renderer, camera, models, car, damage, quality: 'Alta' });
 const input = new Input({ onRepair: () => state === 'play' && !taller.active && damage.repair(), onRadio: () => audio.nextStation(), onCamera: () => state === 'play' && !taller.active && hud.toast(cycleCamera(), '◉'), onMap: () => state === 'play' && !taller.active && setMap(), onInteract: () => state === 'play' && taller.request(),
   onEsc: () => {
-    if (state === 'play') { if (mapui.open) setMap(false); else if (obj.busy) obj.closeResult(); else pause(); }
+    if (state === 'play') { if (mapui.open) setMap(false); else pause(); }
     else if (state === 'pause') resume(); else if (state === 'garage' || state === 'controls') toMenu();
   },
-  onEnter: () => state === 'play' && obj.busy && obj.restart() });
+  onKey: k => relaxKey(k) });
 let state = 'menu';
 let dest = null;
 
@@ -98,14 +92,15 @@ addEventListener('resize', () => { resize(); post.resize(); reflection.setSize()
 // ---- estados: menu (cámara orbitando el Obelisco) · garage · controls · play · pause ----
 const ui = new UI({
   audio, look, quality, onQuality: toggleQuality, onLook: l => { saveLook(l); applyLook(car, models, l); },
-  onPlay: () => play(), onResume: () => resume(), onAbandon: () => { obj.abandon(); resume(); },
+  onPlay: () => play(), onResume: () => resume(), 
   onMenu: name => (name === 'garage' ? openGarage() : name === 'controls' ? openControls() : toMenu()),
 });
-const setState = (st, screen) => { state = st; document.body.className = st === 'menu' || st === 'controls' ? 'st-menu' : st === 'garage' ? 'st-garage' : ''; ui.show(screen, { mission: !!obj.active, quality: QUALITY[quality].label }); audio.paused = st !== 'play'; };
-function toMenu() { taller.reset(); obj.abandon(); obj.closeResult(); mapui.toggle(false); input.locked = true; car.mesh.visible = false; setState('menu', 'menu'); }
+const setState = (st, screen) => { state = st; document.body.className = st === 'menu' || st === 'controls' ? 'st-menu' : st === 'garage' ? 'st-garage' : ''; ui.show(screen, { quality: QUALITY[quality].label }); audio.paused = st !== 'play'; };
+function toMenu() { taller.reset(); cruise.disengage(); mapui.toggle(false); input.locked = true; car.mesh.visible = false; setState('menu', 'menu'); }
 function openControls() { setState('controls', 'controls'); }
 function openGarage() { car.setPose(14, 24, 0.5); car.turboK = 0; car.mesh.visible = true; input.locked = true; setState('garage', 'garage'); }
-function play() { taller.reset(); damage.reset(true); car.setPose(14, 24, 0); car.nitro = 1; car.mesh.visible = true; input.locked = false; input.keys.clear(); world.stream(14, 24, 999); setState('play', null); hud.toast('[M] Mapa · [Esc] Pausa', '◉'); }
+cockpit.onWipe = st => audio.wiperSwish(st);
+function play() { taller.reset(); damage.reset(true); cruise.disengage(); car.engineOn = true; car.setPose(14, 24, 0); car.nitro = 1; car.mesh.visible = true; input.locked = false; input.keys.clear(); world.stream(14, 24, 999); setState('play', null); hud.toast('H HUD · P crucero · I motor · T clima · V limpiaparabrisas · R radio', '☂'); }
 function pause() { input.locked = true; input.keys.clear(); setState('pause', 'pause'); }
 function resume() { input.locked = taller.active; setState('play', null); }
 const SHOT = new URLSearchParams(location.search).get('shot');
@@ -119,14 +114,45 @@ function cinematic(dt) {   // menú: órbita lenta alrededor del Obelisco · gar
   return Math.atan2(camera.position.x - tx, camera.position.z - tz);
 }
 
+const IDLE = { throttle: false, brake: false, steer: 0, drift: false, turbo: false, locked: true, keys: new Set() };   // motor apagado: sin pedales
+let driveIn = input;
+const cruise = new Cruise(traffic, signals);
+// ---- modo relajado: H HUD · P crucero · I motor · T clima · V limpiaparabrisas ----
+car.engineOn = true;
+const WEATHER = [
+  { name: 'Lluvia suave de madrugada', rain: 0.75, ripple: 0.75, fog: 0.0105, rate: 1.6, glass: 0.8, audio: 0.75, storm: false },
+  { name: 'Tormenta tranquila', rain: 1.5, ripple: 1.2, fog: 0.012, rate: 3.0, glass: 1.25, audio: 1.35, storm: true },
+  { name: 'Post-lluvia con neblina', rain: 0.1, ripple: 0.3, fog: 0.019, rate: 0.5, glass: 0.25, audio: 0.22, storm: false },
+];
+let weather = 0; const A0 = atmosphere.u.uAlpha.value, R0 = atmosphere.su.uAlpha.value;
+function applyWeather(i, toast = true) {
+  weather = i; const w = WEATHER[i];
+  atmosphere.u.uAlpha.value = A0 * w.rain; atmosphere.su.uAlpha.value = R0 * w.ripple; atmosphere.su.uRate.value = w.rate; atmosphere.u.uFog.value = w.fog;
+  scene.fog.density = w.fog; storm.mode = w.storm ? 1 : 0; cockpit.rainK = w.glass; audio.setWeather(w.audio);
+  if (toast) hud.toast(w.name, '☂');
+}
+const WIPER_NAMES = ['Limpiaparabrisas: apagado', 'Limpiaparabrisas: lento', 'Limpiaparabrisas: normal'];
+function relaxKey(k) {
+  if (state !== 'play' || taller.active) return;
+  if (k === 'h') document.body.classList.toggle('nohud');
+  else if (k === 'v') { cockpit.wiperMode = (cockpit.wiperMode + 1) % 3; cockpit.wipe.t = 0; hud.toast(WIPER_NAMES[cockpit.wiperMode], '◉'); audio.wiperMode = cockpit.wiperMode; }
+  else if (k === 't') applyWeather((weather + 1) % WEATHER.length);
+  else if (k === 'p') {
+    if (cruise.on) { cruise.disengage(); hud.toast('Piloto automático desactivado', '◉'); }
+    else if (!car.engineOn) hud.toast('Encendé el motor primero [I]', '◉');
+    else if (cruise.engage(car)) hud.toast('Piloto automático · 55 km/h · A/D o S para retomar', '◉');
+    else hud.toast('Ubicate sobre una avenida para activar el piloto automático', '◉');
+  } else if (k === 'i') {
+    if (car.engineOn && Math.abs(car.v) > 1.2) hud.toast('Frená del todo para apagar el motor', '◉');
+    else { car.engineOn = !car.engineOn; cruise.disengage(); hud.toast(car.engineOn ? 'Motor encendido' : 'Motor apagado · sólo lluvia y radio', '◉'); }
+  }
+}
 let now0 = 0, shake = 0, lastYaw = 0, frames = 0, lastLog = performance.now();
 const dbg = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { style: 'position:fixed;top:8px;left:8px;margin:0;color:#8f8;font:12px monospace' }) : null;
 if (dbg) document.body.appendChild(dbg);
 const dbgD = dbg && Object.assign(document.createElement('pre'), { style: 'position:fixed;top:8px;right:8px;margin:0;color:#ff9;font:12px monospace;max-width:46vw;white-space:pre-wrap;text-align:right;pointer-events:none' });
 if (dbgD) document.body.appendChild(dbgD);
 if (dbg) addEventListener('keydown', e => { // atajos de prueba (?debug): K = saltar al próximo checkpoint, N = simular casi choque
-  if (e.key === 'k' && obj.active) { const a = obj.active, p = a.m.cps[a.i]; car.setPose(p.x, p.z, car.theta); }
-  if (e.key === 'n') obj.nearMiss(car, 200);
   if (e.key === 'l') storm.strike();
   if ('1234'.includes(e.key) && state === 'play') { // 1 frontal · 2 lateral izq · 3 lateral der · 4 trasero (a ~126 km/h)
     const [fx_, fz_] = car.forward, rx = -fz_, rz = fx_, n = { 1: [-fx_, -fz_], 2: [rx, rz], 3: [-rx, -rz], 4: [fx_, fz_] }[e.key];
@@ -140,25 +166,31 @@ function frame() {
   const sim = state === 'play';
   if (sim) {
     const tk = taller.active;   // cinemática del taller: el auto lo mueve el taller, el tráfico lo ignora
-    if (!tk) car.update(dt, input, collide);
+    let drive = input;
+    if (!car.engineOn) drive = IDLE;
+    else if (cruise.on) {
+      drive = cruise.update(dt, car);
+      if (!cruise.on || input.brake || input.steer || car.bumped > 0.5 || tk) { cruise.disengage(); hud.toast('Piloto automático desactivado', '◉'); drive = input; }
+    }
+    driveIn = drive;
+    if (!tk) car.update(dt, drive, collide);
     damage.update(dt, car, true);
     const crash = traffic.update(dt, tk ? GHOST : car); if (crash) shake = 0.3;
-    if (!tk) obj.update(dt, car, traffic, crash);
     if (car.bumped > 0.6 && !tk) shake = Math.max(shake, 0.15);
     signals.update(dt); drones.update(dt, car);
-    taller.update(dt, car, input, !obj.busy && !mapui.open);
+    taller.update(dt, car, input, !mapui.open);
   } else if (state === 'menu' || state === 'controls') { traffic.update(dt, GHOST); signals.update(dt); drones.update(dt, GHOST); }
   taller.setVisible(state === 'play' || state === 'pause');
   storm.update(state === 'pause' ? 0 : dt);
   const speed = Math.abs(car.v) * 3.6, fx0 = state === 'menu' || state === 'controls' ? GHOST : car;
   world.stream(fx0 === GHOST ? 0 : car.x, fx0 === GHOST ? 0 : car.z);
-  if (sim) audio.update(dt, car, traffic, input);
+  if (sim) { audio.engineOn = car.engineOn; audio.update(dt, car, traffic, driveIn); }
   world.update(now0 || performance.now() / 1000);
   lights.update(world, fx0 === GHOST ? 0 : car.x, fx0 === GHOST ? 0 : car.z);
   const fpOn = (state === 'play' || state === 'pause') && isFP() && !taller.active, fp = state === 'play' && fpOn && !taller.active && cockpit.ready !== false;
   cockpit.setActive(fpOn); cockpit.mouseOn = fp; document.body.classList.toggle('fp', fpOn);
   if (fpOn) car.model.visible = false;
-  const yaw = fp ? (cockpit.update(dt, input, { inTaller: taller.inBox(car), speedNorm: Math.min(1, Math.abs(car.v) / 42) }), sky.position.copy(camera.position), car.theta) : sim ? (taller.active ? (taller.camera(camera, car, dt), sky.position.copy(camera.position), lastYaw) : updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide)) : state === 'pause' ? lastYaw : cinematic(dt);
+  const yaw = fp ? (cockpit.update(dt, input, { inTaller: taller.inBox(car), speedNorm: Math.min(1, Math.abs(car.v) / 42), track: audio.trackLabel }), sky.position.copy(camera.position), car.theta) : sim ? (taller.active ? (taller.camera(camera, car, dt), sky.position.copy(camera.position), lastYaw) : updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide)) : state === 'pause' ? lastYaw : cinematic(dt);
   lastYaw = yaw;
   if (SHOT && sim) {   // ?shot=front|rear|side|drive: planos fijos de verificación visual del auto (sólo para pruebas)
     if (SHOT === 'drive') { car.v = Math.max(car.v, 24); }
@@ -179,7 +211,7 @@ function frame() {
     if (dd < 12) { world.clearBeacon(); dest = null; hud.setDest(''); } else hud.setDest(`DESTINO · ${dest.name.toUpperCase()} · ${Math.round(dd)} m`);
   }
   post.grade.uniforms.uTime.value = now0 = performance.now() / 1000;
-  mapui.draw(car, traffic, now0, dest, obj);
+  mapui.draw(car, traffic, now0, dest, null);
 
   frames++;
   const now = performance.now(), perf = now - lastLog > 3000;
@@ -201,7 +233,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 frame();
-window.__game = { get state() { return state; }, audio, get speed() { return Math.abs(car.v) * 3.6; }, car, damage, taller, cockpit, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
-toMenu();
+window.__game = { cruise, applyWeather, relaxKey, get state() { return state; }, audio, get speed() { return Math.abs(car.v) * 3.6; }, car, damage, taller, cockpit, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
+applyWeather(0, false); toMenu();
 if (SHOT) play();
 document.getElementById('loading')?.remove();

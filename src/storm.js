@@ -8,11 +8,11 @@ export class Storm {
     Object.assign(this, { scene, hemi, sun, sky, audio });
     this.h0 = hemi.intensity; this.s0 = sun.intensity; this.sc0 = sun.color.clone(); this.p0 = sun.position.clone();
     this.fog0 = new THREE.Color(FOG_COLOR); this.fogF = new THREE.Color(0x7d93bd); this.tmp = new THREE.Color();
-    this.next = 6 + Math.random() * 8; this.f = null; this.e = 0; this.thunder = [];
+    this.mode = 0; this.next = 6 + Math.random() * 8; this.f = null; this.e = 0; this.thunder = [];
   }
   strike() { this.f = { t: 0 }; this.sun.position.set((Math.random() - 0.5) * 80, 40 + Math.random() * 30, (Math.random() - 0.5) * 80); this.thunder.push({ t: 1 + Math.random() * 3.5, s: 0.5 + Math.random() * 0.5 }); }
   update(dt) {
-    this.next -= dt; if (this.next <= 0 && !this.f) { this.strike(); this.next = 14 + Math.random() * 22; }
+    this.next -= dt; if (this.next <= 0 && !this.f) { if (this.mode === 1) this.strike(); this.next = 24 + Math.random() * 30; }
     let e = 0;
     if (this.f) {
       const t = this.f.t += dt;

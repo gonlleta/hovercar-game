@@ -1,10 +1,11 @@
 // Teclado: W/↑ acelerar, S/↓ frenar/reversa, A/D o ←/→ girar. Shift: nitro. Espacio: drift. C: cámara. M abre/cierra el mapa, Esc lo cierra. R cambia de estación de radio.
 export class Input {
-  constructor({ onMap, onEsc, onRadio, onCamera, onEnter, onRepair, onInteract } = {}) {
+  constructor({ onMap, onEsc, onRadio, onCamera, onEnter, onRepair, onInteract, onKey } = {}) {
     this.keys = new Set(); this.locked = false;
     const norm = e => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
     addEventListener('keydown', e => {
       const k = norm(e);
+      if ('hpitv'.includes(k) && k.length === 1) { if (!e.repeat) onKey?.(k); return; }   // H HUD · P crucero · I motor · T clima · V limpiaparabrisas
       if (k === 'm' && !e.repeat) { onMap?.(); return; }
       if (k === 'r' && !e.repeat) { onRadio?.(); return; }
       if (k === 'f' && !e.repeat) { onRepair?.(); return; }

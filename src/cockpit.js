@@ -5,6 +5,7 @@ import * as THREE from 'three';
 
 const EYE = new THREE.Vector3(-0.36, 1.24, 0.2);          // ojos del conductor (marco del auto, sobre el piso)
 const WIPER = { l: { x: -0.62 }, r: { x: 0.0 } }, WN = new THREE.Vector3(0, 0.81, -0.58);   // pivotes (sobre el parabrisas) y su normal
+const tm0 = () => performance.now() * 0.001;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 const GLASS_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }';
@@ -58,8 +59,8 @@ export class Cockpit {
     if (!root) return;
     root.position.y = -0.45; this.wrap.add(root);
     root.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; } });
-    this.setupMaterials(root); this.setupDash(); this.setupMirrors(); this.setupWipers(); this.setupCracks();
-    const l = this.light = new THREE.PointLight(0xffe2bc, 1.4, 2.6, 1.8); l.position.set(-0.1, 1.1, -0.35); root.add(l);
+    this.setupMaterials(root); this.setupDash(); this.setupStereo(); this.setupMirrors(); this.setupWipers(); this.setupCracks();
+    const l = this.light = new THREE.PointLight(0xff9a50, 0.9, 2.6, 1.8); l.position.set(-0.1, 1.1, -0.35); root.add(l);
     addEventListener('mousemove', e => { if (!this.on || !this.mouseOn) return; const L = this.look; L.my -= (e.movementX || 0) * 0.0032; L.mp -= (e.movementY || 0) * 0.0026; L.idle = 0; });
   }
 
@@ -79,6 +80,8 @@ export class Cockpit {
       if (n === 'steering_wheel' || o.parent?.name === 'steering_wheel') { /* material propio */ }
     });
     this.wheel = root.getObjectByName('steering_wheel'); if (this.wheel) this.wheelQ0 = this.wheel.quaternion.clone();
+    this.pend = root.getObjectByName('pendant'); this.pa = { th: 0, thv: 0, ph: 0, phv: 0 };   // colgante del retrovisor: péndulo (cabeceo + balanceo)
+    this.wiperMode = 0; this.rainK = 1; this.track = ''; this.stF = 0;
   }
 
   setupDash() {
@@ -89,17 +92,18 @@ export class Cockpit {
 
   drawDash() {
     const c = this.dashC, car = this.car, W = 576, H = 192, kmh = Math.abs(car.v) * 3.6, rpm = car.rpm ?? 1000;
-    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#060a0f'); g.addColorStop(1, '#0a1119'); c.fillStyle = g; c.fillRect(0, 0, W, H);
-    const ice = '#cfe4ff', amb = '#ffb04a', dim = 'rgba(190,215,255,.32)';
+    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0c0805'); g.addColorStop(1, '#140d08'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    if (car.engineOn === false) { c.fillStyle = '#0a0705'; c.fillRect(0, 0, W, H); c.fillStyle = 'rgba(255,160,70,.55)'; c.font = '600 22px Arial'; c.textAlign = 'center'; c.fillText('MOTOR APAGADO  ·  [I] ENCENDER', W / 2, H / 2); this.dashTex.needsUpdate = true; return; }
+    const ice = '#ffe3bd', amb = '#ff9d3c', dim = 'rgba(255,205,150,.34)';
     // tacómetro (arco 0-8 ×1000 rpm, zona roja desde 6.5)
     const cx = 118, cy = 104, R = 78, a0 = Math.PI * 0.78, a1 = Math.PI * 2.22, ang = v => a0 + (a1 - a0) * clamp(v / 8000, 0, 1);
-    c.lineWidth = 6; c.lineCap = 'butt'; c.strokeStyle = 'rgba(190,215,255,.14)'; c.beginPath(); c.arc(cx, cy, R, a0, a1); c.stroke();
+    c.lineWidth = 6; c.lineCap = 'butt'; c.strokeStyle = 'rgba(255,205,150,.14)'; c.beginPath(); c.arc(cx, cy, R, a0, a1); c.stroke();
     c.strokeStyle = '#d63a3a'; c.beginPath(); c.arc(cx, cy, R, ang(6500), a1); c.stroke();
     c.strokeStyle = ice; c.beginPath(); c.arc(cx, cy, R, a0, ang(rpm)); c.stroke();
     c.font = '600 13px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle';
     for (let k = 0; k <= 8; k++) { const a = ang(k * 1000), r1 = R - 10, r2 = R - 18; c.strokeStyle = k >= 7 ? '#d63a3a' : dim; c.lineWidth = 2; c.beginPath(); c.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); c.lineTo(cx + Math.cos(a) * (R - 15), cy + Math.sin(a) * (R - 15)); c.stroke(); c.fillStyle = k >= 7 ? '#d63a3a' : dim; c.fillText(k, cx + Math.cos(a) * (R - 28), cy + Math.sin(a) * (R - 28)); }
     const na = ang(rpm); c.strokeStyle = amb; c.lineWidth = 3; c.beginPath(); c.moveTo(cx + Math.cos(na) * 20, cy + Math.sin(na) * 20); c.lineTo(cx + Math.cos(na) * (R - 4), cy + Math.sin(na) * (R - 4)); c.stroke();
-    c.fillStyle = '#0a1119'; c.beginPath(); c.arc(cx, cy, 17, 0, 7); c.fill();
+    c.fillStyle = '#140d08'; c.beginPath(); c.arc(cx, cy, 17, 0, 7); c.fill();
     const gear = car.v < -0.5 ? 'R' : kmh < 1 && !(car.gear > 1) ? 'N' : String(car.gear ?? 1);
     c.fillStyle = amb; c.font = '700 30px Arial'; c.fillText(gear, cx, cy + 2); c.fillStyle = dim; c.font = '600 11px Arial'; c.fillText('x1000 rpm', cx, cy + 40);
     // velocímetro digital
@@ -107,12 +111,28 @@ export class Cockpit {
     c.fillStyle = dim; c.font = '600 16px Arial'; c.fillText('km/h', 330, 140);
     // nitro + integridad
     const bx = 436, bw = 118; c.textAlign = 'left'; c.font = '600 12px Arial'; c.fillStyle = dim; c.fillText('NITRO', bx, 40);
-    c.strokeStyle = 'rgba(190,215,255,.4)'; c.lineWidth = 1; c.strokeRect(bx, 50, bw, 13); c.fillStyle = car.turbo ? '#7ad8ff' : '#3fa8d8'; c.fillRect(bx + 2, 52, (bw - 4) * clamp(car.nitro ?? 0, 0, 1), 9);
+    c.strokeStyle = 'rgba(255,205,150,.4)'; c.lineWidth = 1; c.strokeRect(bx, 50, bw, 13); c.fillStyle = car.turbo ? '#7ad8ff' : '#3fa8d8'; c.fillRect(bx + 2, 52, (bw - 4) * clamp(car.nitro ?? 0, 0, 1), 9);
     const integ = Math.round((1 - this.damage.total) * 100); c.fillStyle = dim; c.fillText('INTEGRIDAD', bx, 96);
     c.font = '600 34px Arial'; c.fillStyle = integ > 60 ? ice : integ > 30 ? amb : '#e05050'; c.fillText(integ + '%', bx, 128);
-    c.strokeStyle = 'rgba(190,215,255,.4)'; c.strokeRect(bx, 144, bw, 8); c.fillStyle = integ > 60 ? '#59d98e' : integ > 30 ? amb : '#e05050'; c.fillRect(bx + 1, 145, (bw - 2) * integ / 100, 6);
-    c.fillStyle = 'rgba(190,215,255,.25)'; c.fillRect(268, 20, 1, 150); c.fillRect(420, 20, 1, 150);
+    c.strokeStyle = 'rgba(255,205,150,.4)'; c.strokeRect(bx, 144, bw, 8); c.fillStyle = integ > 60 ? '#59d98e' : integ > 30 ? amb : '#e05050'; c.fillRect(bx + 1, 145, (bw - 2) * integ / 100, 6);
+    c.fillStyle = 'rgba(255,205,150,.25)'; c.fillRect(268, 20, 1, 150); c.fillRect(420, 20, 1, 150);
     this.dashTex.needsUpdate = true;
+  }
+
+  // estéreo del tablero: pantallita ámbar con el nombre del track Lo-Fi (y barras de ecualizador)
+  setupStereo() {
+    const cv = this.stCv = document.createElement('canvas'); cv.width = 256; cv.height = 60; this.stC = cv.getContext('2d');
+    const tex = this.stTex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    this.root.traverse(o => { if (o.isMesh && o.material.name === 'stereo_screen') o.material = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }); });
+  }
+  drawStereo(t) {
+    const c = this.stC, W = 256, H = 60, txt = this.track || 'RADIO OFF', on = !!this.track && this.track !== 'RADIO OFF';
+    c.fillStyle = '#100803'; c.fillRect(0, 0, W, H); c.fillStyle = on ? '#ff9d3c' : 'rgba(255,157,60,.4)'; c.font = '600 20px monospace'; c.textBaseline = 'middle'; c.textAlign = 'left';
+    const w = c.measureText(txt).width, x = w > W - 52 ? 44 - ((t * 28) % (w + 60)) : 44;
+    c.save(); c.beginPath(); c.rect(40, 0, W - 44, H); c.clip(); c.fillText(txt, x, 22); if (w > W - 52) c.fillText(txt, x + w + 60, 22); c.restore();
+    c.font = '11px monospace'; c.fillStyle = 'rgba(255,157,60,.6)'; c.fillText('♪ LO-FI FM', 44, 47);
+    for (let i = 0; i < 5; i++) { const h = on ? 4 + 12 * (0.5 + 0.5 * Math.sin(t * (3 + i * 1.7) + i)) : 2; c.fillStyle = '#ff9d3c'; c.fillRect(8 + i * 6, 40 - h, 4, h); }
+    this.stTex.needsUpdate = true;
   }
 
   setupMirrors() {
@@ -163,7 +183,8 @@ export class Cockpit {
   }
 
   // actualiza la cabina y coloca la cámara en los ojos del conductor; devuelve el rumbo (yaw) para el resto del juego
-  update(dt, input, { inTaller = false, speedNorm = 0 } = {}) {
+  update(dt, input, { inTaller = false, speedNorm = 0, track = '' } = {}) {
+    this.track = track; if ((this.f & 3) === 0) this.drawStereo(tm0());
     const car = this.car, cam = this.camera, L = this.look, tm = performance.now() * 0.001, t = dt;
     // suspensión: la cabina acompaña al grupo `body` del auto (cabeceo/balanceo)
     const b = car.body; this.wrap.position.set(car.x, b ? b.position.y : 0.45, car.z);
@@ -195,13 +216,27 @@ export class Cockpit {
     }
     if (this.crackMat) this.crackMat.opacity = clamp((df - 0.38) / 0.25, 0, 1) * 0.95;
     // lluvia + limpiaparabrisas (ciclo de ~3.6 s: sube, baja, descansa y las gotas vuelven a crecer)
-    const W = this.wipe; W.t += dt; const P = 3.6, ph = W.t % P;
-    if (ph < 0.75) { W.state = 1; W.ang = Math.sin(ph / 0.75 * Math.PI / 2) * 1.25; W.grow = 0; }
-    else if (ph < 1.5) { W.state = 2; W.ang = Math.cos((ph - 0.75) / 0.75 * Math.PI / 2) * 1.25; W.grow = 0; }
-    else { W.state = 0; W.ang = 0; W.grow = clamp((ph - 1.5) / 1.8, 0, 1); }
-    for (const g of [this.glassFront, this.glassSide]) { const u = g.uniforms; u.uTime.value = tm; u.uWipeAng.value = W.ang; u.uWipeState.value = W.state; u.uGrow.value = W.grow; }
+    const W = this.wipe, wm = this.wiperMode;
+    if (wm === 0) { W.ang += (0 - W.ang) * Math.min(1, 6 * dt); W.state = 0; W.grow = Math.min(1, W.grow + dt / 5); }
+    else {
+      const P = wm === 1 ? 6.4 : 3.6, gt = P - 1.5; W.t += dt; const ph = W.t % P;
+      if (ph < 0.75) { W.state = 1; W.ang = Math.sin(ph / 0.75 * Math.PI / 2) * 1.25; W.grow = 0; }
+      else if (ph < 1.5) { W.state = 2; W.ang = Math.cos((ph - 0.75) / 0.75 * Math.PI / 2) * 1.25; W.grow = 0; }
+      else { W.state = 0; W.ang = 0; W.grow = clamp((ph - 1.5) / gt, 0, 1); }
+    }
+    if (W.state !== this._ws) { if (W.state) this.onWipe?.(W.state); this._ws = W.state; }
+    for (const g of [this.glassFront, this.glassSide]) { const u = g.uniforms; u.uTime.value = tm; u.uWipeAng.value = W.ang; u.uWipeState.value = W.state; u.uGrow.value = W.grow; u.uRain.value = this.rainK; }
     for (const w of this.wipers) w.quaternion.setFromAxisAngle(WN, -W.ang);
-    this.light.intensity = 1.2 + 0.5 * Math.min(1, speedNorm);
+    this.light.intensity = 0.8 + 0.25 * Math.min(1, speedNorm);
+    // colgante del retrovisor: péndulo amortiguado excitado por la aceleración lateral/longitudinal y las vibraciones del asfalto
+    if (this.pend) {
+      const A = this.pa, Lp = 0.2, g = 9.81, k = g / Lp, cdp = 1.5, n = 3, h = dt / n, al = clamp(car.latAcc || 0, -14, 14), ac = clamp(car.acc || 0, -14, 10), vb = (car.vib || 0) * 260;
+      for (let i = 0; i < n; i++) {
+        A.phv += (-k * Math.sin(A.ph) - cdp * A.phv + al / Lp * 0.9 + vb) * h; A.ph = clamp(A.ph + A.phv * h, -1.0, 1.0);
+        A.thv += (-k * Math.sin(A.th) - cdp * A.thv - ac / Lp * 0.9) * h; A.th = clamp(A.th + A.thv * h, -1.0, 1.0);
+      }
+      this.pend.rotation.set(A.th, 0, A.ph);
+    }
     if ((this.f & 1) === 0) this.drawDash();
     return car.theta + L.yaw;
   }

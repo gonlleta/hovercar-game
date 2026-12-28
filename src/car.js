@@ -42,7 +42,7 @@ export class Car {
     this.position = this.mesh.position;
     this.nitro = 1; this.nitroLock = false; this.turbo = false; this.turboK = 0; this.drifting = false; this.slip = 0; this.course = 0;
     this.x = 0; this.z = 0; this.theta = 0; this.v = 0; this.steer = 0; this.omega = 0; this.t = 0; this.bumped = 0;
-    this.gear = 1; this.shiftT = 0; this.brakeK = 0; this.tl = 0; this.latAcc = 0; this.rv = 0; this.pv = 0; this.bounce = 0; this.bv = 0; this.bumpT = 1;
+    this.engineOn = true; this.thrK = 0; this.gear = 1; this.shiftT = 0; this.brakeK = 0; this.tl = 0; this.latAcc = 0; this.rv = 0; this.pv = 0; this.bounce = 0; this.bv = 0; this.bumpT = 1;
     this.wheels = []; this.rearZ = 1.4; this.track = 0.8; this.roll = 0; this.pitch = 0; this.acc = 0; this.pop = 0; this.turboPrev = false;
     // faros delanteros: SpotLight que ilumina el asfalto mojado adelante (sin sombras: barato)
     this.head = new THREE.SpotLight(0xfff0d8, 38, 38, 0.52, 0.65, 1.4); this.head.position.set(0, 0.75, -1.6);
@@ -131,15 +131,18 @@ export class Car {
     // ---- longitudinal: aceleración progresiva por marcha limitada por la tracción (mojado), freno con rampa, freno motor y resistencia ----
     const brakeTarget = brakeOn && this.v > 0.5 ? 1 : 0;
     this.brakeK += (brakeTarget - this.brakeK) * Math.min(1, 7 * dt);
+    // pedal progresivo + curva suave: entre 40 y 90 km/h el auto empuja con calma (≈55%); pasando los 90 km/h recupera toda la potencia si el jugador insiste
+    this.thrK += (((throttleOn ? 1 : 0) * (input.throttleAmt ?? 1)) - this.thrK) * Math.min(1, 1.7 * dt);
+    const soft = this.turbo ? 1 : (0.55 + 0.45 * clampN((kmh - 90) / 70, 0, 1)) * (0.35 + 0.65 * this.thrK);
     let aLong = 0, tlT = 0;
     if (throttleOn && this.v >= 0) {
-      const a = GEAR_A[g - 1] * (1 - 0.35 * frac) * (this.shiftT > 0 ? 0.15 : 1) * (this.turbo ? 1.8 : 1) * clampN((vmax - this.v) / 5, 0, 1);
+      const a = GEAR_A[g - 1] * soft * (1 - 0.35 * frac) * (this.shiftT > 0 ? 0.15 : 1) * (this.turbo ? 1.8 : 1) * clampN((vmax - this.v) / 5, 0, 1);
       const cap = MU * G * (this.turbo ? 1.5 : 1.0) * 0.85;
       tlT = clampN((a - cap) / cap, 0, 1); aLong = Math.min(a, cap * 1.12);
     } else if (throttleOn) aLong = 9;                                          // viene marcha atrás: acelerar frena
     else if (brakeOn && this.v <= 0.5) aLong = this.v > VREV ? -3.8 : 0;   // marcha atrás
     else if (!brakeOn && !throttleOn) aLong = -Math.sign(this.v) * 1.3;        // freno motor
-    if (this.v > 0.3) aLong -= this.brakeK * 10.5;                              // frenos (ABS, mojado)
+    if (this.v > 0.3) aLong -= this.brakeK * 10.5 * (input.brakeAmt ?? 1);                              // frenos (ABS, mojado)
     aLong -= Math.sign(this.v) * (0.25 + 0.00045 * this.v * this.v);            // rodadura + aerodinámica
     this.tl += (tlT - this.tl) * Math.min(1, 8 * dt);
     const v0 = this.v; this.v += aLong * dt;

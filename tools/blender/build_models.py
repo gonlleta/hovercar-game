@@ -1077,9 +1077,31 @@ def cockpit():
         bar(m, W('skin', 'steering_wheel'), Vector((xr + sx * 0.006, -0.05, 0.05)), Vector((xr + sx * 0.03, -0.1, 0.12)), 0.05, 0.05)   # muñeca
         bar(m, W('sleeve', 'steering_wheel'), Vector((xr + sx * 0.03, -0.1, 0.11)), Vector((xr + sx * 0.12, -0.3, 0.46)), 0.085, 0.085)   # antebrazo
 
+    # ---- detalles lo-fi: colgante del retrovisor, mate con bombilla, estéreo con pantallita y luces ámbar tenues ----
+    m.mat('pend_blue', 0x6fa3d6, 0.0, 0.55); m.mat('pend_white', 0xe9e6dc, 0.0, 0.6); m.mat('cord', 0x15161a, 0.0, 0.8, bevel=False)
+    m.mat('mate_wood', 0x4b2f1b, 0.0, 0.6); m.mat('mate_rim', 0x9a9ea6, 1.0, 0.3); m.mat('yerba', 0x4f6b2a, 0.0, 0.95, bevel=False)
+    m.mat('stereo_screen', 0x101418, 0.0, 0.2, bevel=False); m.mat('emit_amb', 0xff8a2a, 0, 0.5, 0xff7a1a, 0.55, False)
+    PEND = Vector((-0.04, 0.50, 1.40))   # punto de sujeción en el pie del espejo interior (pivote del péndulo)
+    cyl(m, W('cord', 'pendant'), PEND + Vector((0, 0, -0.07)), 0.0022, 0.0022, 0.14, 'Z', 6)
+    cyl(m, W('pend_blue', 'pendant'), PEND + Vector((0, 0, -0.178)), 0.036, 0.036, 0.008, 'Y', 28)               # escarapela celeste y blanca
+    cyl(m, W('pend_white', 'pendant'), PEND + Vector((0, -0.003, -0.178)), 0.019, 0.019, 0.01, 'Y', 24)
+    cyl(m, W('cord', 'pendant'), PEND + Vector((0, 0, -0.232)), 0.004, 0.004, 0.05, 'Z', 6); cyl(m, W('pend_blue', 'pendant'), PEND + Vector((0, 0, -0.262)), 0.007, 0.007, 0.016, 'Z', 8)
+    MT = Vector((0.0, -0.02, 0.795))   # posavasos central
+    cyl(m, 'black_matte', MT, 0.056, 0.056, 0.02, 'Z', 24); cyl(m, 'mate_wood', MT + Vector((0, 0, 0.06)), 0.038, 0.047, 0.1, 'Z', 24)
+    cyl(m, 'mate_rim', MT + Vector((0, 0, 0.113)), 0.049, 0.049, 0.006, 'Z', 24); cyl(m, 'yerba', MT + Vector((0, 0, 0.116)), 0.043, 0.043, 0.004, 'Z', 20)
+    bar(m, 'mate_rim', MT + Vector((0.012, 0.0, 0.1)), MT + Vector((0.045, 0.035, 0.225)), 0.009, 0.009); box(m, 'mate_rim', MT + Vector((0.047, 0.037, 0.23)), (0.016, 0.016, 0.012))
+    box(m, 'black_matte', (0, 0.381, 0.795), (0.27, 0.008, 0.08)); mirror_quad(m, 'stereo_screen', (0, 0.376, 0.795), 0.23, 0.055, 0.0, 0.0)
+    for sx in (-0.125, 0.125): cyl(m, 'aluminum', (sx, 0.376, 0.795), 0.014, 0.014, 0.012, 'Y', 16)
+    box(m, 'emit_amb', (0, 0.382, 0.655), (0.30, 0.006, 0.008)); box(m, 'emit_amb', (-0.36, 0.345, 0.605), (0.62, 0.006, 0.01))
+    for s_ in (-1, 1): box(m, 'emit_amb', (s_ * 0.855, 0.1, 0.665), (0.006, 1.2, 0.008))
+
     def post(objs, wobjs):
         tilt = math.radians(65)
         for ob in wobjs:
+            if ob.name == 'pendant':   # pivote en el punto de sujeción (el bbox lo había movido al centro)
+                c = Vector(ob.location)
+                for v in ob.data.vertices: v.co += c - PEND
+                ob.location = PEND
             if ob.name == 'steering_wheel':
                 c = Vector(ob.location)
                 for v in ob.data.vertices: v.co += c   # devuelve el pivote al eje de la columna (las manos/antebrazos desplazaban el centro del bbox)

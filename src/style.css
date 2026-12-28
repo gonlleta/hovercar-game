@@ -85,3 +85,6 @@ body.st-menu #integrity,body.st-garage #integrity,body.st-menu #impact,body.st-g
 #repair .rb i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff8a1f,#ffd34a);box-shadow:0 0 12px rgba(255,211,74,.7)}
 #repair .rp{margin-top:8px;font-size:34px;font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:2px}
 body.fp #hud{opacity:0}
+
+#nitro,#hint,#help,#quality{display:none!important}
+body.nohud #hud,body.nohud #integrity,body.nohud #zone,body.nohud #dest,body.nohud #radio,body.nohud #impact{display:none!important}

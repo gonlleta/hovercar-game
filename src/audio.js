@@ -3,7 +3,7 @@
 // para conectarlos luego al menú de pausa: audio.volume (get/set), audio.station / audio.setStation(i), audio.mute.
 const KEY = 'hovercar.audio';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-export const STATIONS = ['Synthwave 9 de Julio', 'Lo-Fi Corrientes', 'Dark Cyberpunk', 'Radio OFF'];
+export const STATIONS = ['Lo-Fi · Lluvia en Corrientes', 'Lo-Fi · Madrugada en el Obelisco', 'Lo-Fi · Café Tortoni', 'Radio OFF'];
 
 export class GameAudio {
   constructor() {
@@ -24,6 +24,8 @@ export class GameAudio {
   get radioVolume() { return this._radioVol; }
   set radioVolume(v) { this._radioVol = clamp(v, 0, 1); this.save(); if (this.radioOut) this.radioOut.gain.setTargetAtTime(this._radioVol, this.ctx.currentTime, 0.05); }
   get stationName() { return STATIONS[this.station]; }
+  get trackLabel() { return this.station === 3 ? 'RADIO OFF' : STATIONS[this.station].replace('Lo-Fi · ', 'LO-FI · '); }
+  setWeather(k) { this.rainK = k ?? 1; }
   save() { try { localStorage.setItem(KEY, JSON.stringify({ volume: this._volume, radio: this.station, radioVol: this._radioVol })); } catch { /* sin storage */ } }
 
   init() {
@@ -73,12 +75,16 @@ export class GameAudio {
     loop(this.white, filt('bandpass', 1700, 7, this.screechG));
     // --- lluvia constante (ruido filtrado suave) ---
     this.rainG = gain(0.085);
-    loop(this.white, filt('highpass', 700, 0.5, filt('lowpass', 6500, 0.4, this.rainG)));
+    loop(this.white, filt('highpass', 400, 0.5, filt('lowpass', 3200, 0.5, this.rainG)));
+    this.roofG = gain(0.0); loop(this.brown, filt('bandpass', 900, 0.7, this.roofG)); this.rainK = this.rainK ?? 1;
     const rain2 = gain(0.05); loop(this.brown, filt('bandpass', 400, 0.4, rain2)); // retumbar lejano de ciudad
     // --- radio: bus con filtro y delay ---
     this.radio = c.createGain(); this.radio.gain.value = 0.0;
     this.radioOut = gain(this._radioVol, this.master); const rl = filt('lowpass', 7000, 0.5, this.radioOut); this.radio.connect(rl);
     const dl = c.createDelay(1); dl.delayTime.value = 0.3; const fb = gain(0.28, dl); dl.connect(fb); this.radio.connect(dl); dl.connect(rl);
+    this.keys = c.createGain(); this.keys.gain.value = 1; const kf = filt('lowpass', 2200, 0.5, this.radio); this.keys.connect(kf);
+    const trem = c.createOscillator(), tg = c.createGain(); trem.frequency.value = 4.2; tg.gain.value = 0.25; trem.connect(tg); tg.connect(this.keys.gain); trem.start();
+    const hiss = gain(0.012, this.master); loop(this.white, filt('highpass', 4500, 0.5, hiss));
     this.timer = setInterval(() => this.tick(), 30);
   }
 
@@ -117,44 +123,39 @@ export class GameAudio {
   tick() {
     const c = this.ctx;
     if (!c || c.state !== 'running' || this.station === 3) return;
-    const bpm = [108, 76, 92][this.station], sp = 60 / bpm / 4;
+    const bpm = [72, 64, 80][this.station], sp = 60 / bpm / 4;
     if (!this.nextT || this.nextT < c.currentTime - 0.5) this.nextT = c.currentTime + 0.06;
     while (this.nextT < c.currentTime + 0.2) {
       const s = this.stepN % 16, bar = Math.floor(this.stepN / 16);
       let t = this.nextT;
-      if (this.station === 1 && s % 2) t += sp * 0.35;   // swing lo-fi
-      [this.synthwave, this.lofi, this.dark][this.station].call(this, s, bar, t, sp);
+      if (s % 2) t += sp * 0.3;   // swing lo-fi
+      this.lofiBar(s, bar, t, sp);
       this.stepN++; this.nextT += sp;
     }
   }
-  synthwave(s, bar, t, sp) {
-    const root = [55, 43.65, 65.41, 49][bar % 4], ch = [[220, 261.63, 329.63], [174.61, 220, 261.63], [261.63, 329.63, 392], [196, 246.94, 293.66]][bar % 4];
-    if (s % 4 === 0) this.kick(t);
-    if (s === 4 || s === 12) this.snare(t);
-    if (s % 2 === 0) this.hat(t, s % 4 === 2 ? 0.08 : 0.04);
-    if (s % 2 === 0) this.osc('sawtooth', root, t, sp * 1.8, 0.16, this.radio, { cut: 500 + (s % 8 === 0 ? 500 : 0) });
-    this.osc('square', ch[[0, 1, 2, 1][s % 4]] * 2, t, sp * 1.4, 0.035, this.radio, { cut: 2600, atk: 0.01 });
-    if (s === 0) for (const f of ch) for (const d of [-9, 9]) this.osc('sawtooth', f, t, sp * 15, 0.022, this.radio, { cut: 1100, atk: 0.5, detune: d });
-    if (s === 8 && bar % 2) this.osc('sawtooth', ch[2] * 2, t, sp * 3.5, 0.05, this.radio, { cut: 3000, atk: 0.02 });
+  // Rhodes: seno + 2º parcial rápido + campanita, a través del bus de teclas (trémolo suave + lowpass cálido)
+  rhodes(f, t, dur, v) {
+    this.osc('sine', f, t, dur, v, this.keys, { atk: 0.008 });
+    this.osc('sine', f * 2, t, dur * 0.35, v * 0.35, this.keys, { atk: 0.004 });
+    this.osc('sine', f * 7.1, t, 0.12, v * 0.05, this.keys, { atk: 0.002 });
+    this.osc('triangle', f * 1.003, t, dur * 0.8, v * 0.25, this.keys, { atk: 0.01, cut: 1800 });
   }
-  lofi(s, bar, t, sp) {
-    const CH = [[146.83, 174.61, 220, 261.63, 329.63], [196, 246.94, 293.66, 349.23], [130.81, 164.81, 196, 246.94], [110, 130.81, 164.81, 196]][bar % 4];
-    if (s === 0 || s === 7 || s === 10) this.kick(t, 0.38);
-    if (s === 4 || s === 12) this.snare(t, 0.1, 1500);
-    if (s % 2 === 0) this.hat(t, 0.025, 0.03);
-    if (Math.random() < 0.4) this.noise(t, 0.012, 0.03, 'highpass', 3000, this.radio);   // crujido de vinilo
-    if (s === 0 || s === 10) CH.forEach((f, k) => { const tt = t + k * 0.018; this.osc('sine', f, tt, sp * (s ? 5 : 9), 0.05, this.radio, { cut: 1500, atk: 0.02 }); this.osc('triangle', f * 2, tt, sp * 4, 0.018, this.radio, { cut: 1200, atk: 0.03 }); });
-    if (s === 0 || s === 6 || s === 10) this.osc('sine', CH[0] / 2, t, sp * 3, 0.2, this.radio, { cut: 400 });
-    if (s % 4 === 2 && Math.random() < 0.4) this.osc('sine', [440, 523.25, 587.33, 659.25, 783.99][(Math.random() * 5) | 0], t, sp * 3, 0.05, this.radio, { cut: 2000, atk: 0.01 });
-  }
-  dark(s, bar, t, sp) {
-    if (s % 4 === 0) this.kick(t, 0.65);
-    if (s === 12) this.snare(t, 0.2, 1200);
-    this.hat(t, 0.02 + Math.random() * 0.04, 0.03);
-    if (s % 2 === 0) this.osc('sawtooth', 41.2 * (s % 8 === 6 ? 1.19 : 1), t, sp * 1.7, 0.2, this.radio, { cut: 220 + (s % 4 === 0 ? 700 : 150), q: 4 });
-    if (s === 0 && bar % 2 === 0) for (const [f, d] of [[41.2, -7], [61.7, 6], [82.4, 0]]) this.osc('sawtooth', f, t, sp * 31, 0.05, this.radio, { cut: 260, atk: 1.2, detune: d });
-    if ((s === 6 || s === 14) && Math.random() < 0.6) this.osc('square', 622 + Math.random() * 80, t, 0.25, 0.03, this.radio, { cut: 2400, q: 6 });
-    if (s === 0 && bar % 4 === 3) for (const f of [329.63, 349.23]) this.osc('sawtooth', f, t, sp * 6, 0.05, this.radio, { cut: 900, atk: 0.03 });
+  lofiBar(s, bar, t, sp) {
+    const N = n => 440 * Math.pow(2, (n - 69) / 12);   // MIDI → Hz
+    // progresiones por estación: [bajo, acorde[]]
+    const P = [
+      [[38, [53, 57, 60, 64, 67]], [43, [53, 57, 59, 64]], [36, [52, 55, 59, 62]], [45, [52, 55, 60, 64]]],            // Dm9 G13 Cmaj9 Am9
+      [[41, [57, 60, 64, 67]], [40, [55, 59, 62, 66]], [38, [53, 57, 60, 64]], [34, [57, 62, 65, 69]]],                // Fmaj9 Em7 Dm9 Bbmaj7
+      [[36, [55, 59, 64, 67]], [33, [55, 61, 64, 67]], [38, [53, 57, 60, 64]], [43, [53, 55, 59, 65]]],                // Cmaj7 A7 Dm7 G7
+    ][this.station][bar % 4];
+    const [bass, ch] = P, st = this.station;
+    if (s === 0 || (s === 10 && st !== 1)) this.kick(t, 0.28);
+    if (s === 4 || s === 12) { this.noise(t, 0.12, 0.05, 'bandpass', 1800, this.radio, 0.6); }   // escobilla suave
+    if (s % 2 === 0) this.hat(t, 0.012 + (s % 4 === 2 ? 0.01 : 0), 0.025);
+    if (Math.random() < 0.5) this.noise(t, 0.01, 0.018, 'highpass', 3500, this.radio);          // crujido de vinilo
+    if (s === 0 || s === (st === 2 ? 6 : 10)) ch.forEach((n, k) => this.rhodes(N(n), t + k * 0.022, sp * (s ? 6 : 10), 0.05));
+    if (s === 0 || s === 7 || s === 11) this.osc('sine', N(bass), t, sp * 4, 0.2, this.radio, { cut: 350, atk: 0.01 });
+    if (s % 4 === 2 && Math.random() < 0.35) this.rhodes(N(ch[(Math.random() * ch.length) | 0] + 12), t, sp * 3, 0.03);   // nota suelta de melodía
   }
 
   // ---- por frame: motor, whoosh y bocinas ----
@@ -174,15 +175,17 @@ export class GameAudio {
     set(this.o1.frequency, hz, 0.03); set(this.o2.frequency, hz * 0.5, 0.03);
     set(this.whine.frequency, 2400 + 3200 * this.turbo + 900 * frac);
     set(this.engLP.frequency, 500 + rpm * 0.5 + 900 * this.thr, 0.05);
-    set(this.engGain.gain, shifting ? 0.02 : 0.07 + 0.08 * this.thr + 0.05 * frac + 0.04 * this.turbo, 0.025);
-    set(this.whineG.gain, 0.003 * this.thr + 0.022 * this.turbo);
+    const on = this.engineOn === false ? 0 : 1;
+    set(this.engGain.gain, on * (shifting ? 0.01 : 0.03 + 0.035 * this.thr + 0.025 * frac + 0.04 * this.turbo), 0.08);
+    set(this.whineG.gain, on * (0.001 * this.thr + 0.02 * this.turbo));
     set(this.rumbleG.gain, this.turbo * 0.3); set(this.sub.frequency, 34 + rpm / 220);
     if (this.turboWas && !car.turbo) this.noise(now + 0.01, 0.45, 0.18, 'bandpass', 2600, this.master, 1.6);   // blow-off al soltar el turbo
     if (!this.turboWas && car.turbo) this.noise(now, 0.25, 0.1, 'lowpass', 700, this.master, 0.8);             // golpe de escape al activar
     this.turboWas = car.turbo;
     this.rpm = rpm; this.gearNow = gear + 1;
     set(this.screechG.gain, car.drifting && Math.abs(car.slip) > 0.12 ? 0.05 + 0.1 * Math.min(1, Math.abs(car.slip) / 0.6) : 0, 0.05);
-    set(this.rainG.gain, 0.085 + 0.02 * f);
+    const rk = this.rainK ?? 1; set(this.rainG.gain, (0.07 + 0.015 * f) * rk); set(this.roofG.gain, 0.05 * rk);
+    if (Math.random() < dt * 14 * rk) this.noise(now, 0.012, 0.03, 'bandpass', 2500 + Math.random() * 2000, this.master, 2);   // gotas sueltas
     // tráfico cercano: whoosh al cruzarse a alta velocidad relativa, bocina de taxis/colectivos que se acercan por delante
     const fx = -Math.sin(car.theta), fz = -Math.cos(car.theta), pvx = fx * car.v, pvz = fz * car.v;
     this.hornT -= dt;
@@ -209,7 +212,7 @@ export class GameAudio {
   // trueno lejano: retumbo grave con varias ráfagas decrecientes (strength 0..1)
   thunder(strength = 1) {
     if (!this.ready || this.ctx.state !== 'running') return;
-    const t = this.ctx.currentTime + 0.02, v = 0.5 * strength;
+    const t = this.ctx.currentTime + 0.02, v = 0.3 * strength;
     this.noise(t, 3.6, v, 'lowpass', 170, this.master, 0.7); this.noise(t + 0.15, 2.2, v * 0.6, 'lowpass', 420, this.master, 0.6);
     for (const [dt, k] of [[0.7, 0.7], [1.5, 0.5], [2.3, 0.35]]) this.noise(t + dt, 1.6, v * k, 'lowpass', 140, this.master, 0.7);
     this.osc('sine', 44, t, 3, v * 0.5, this.master, { atk: 0.25 });
@@ -223,6 +226,10 @@ export class GameAudio {
     this.osc('triangle', 310 + Math.random() * 40, t, 0.35, 0.12 * v, this.master, { atk: 0.001 }); this.osc('square', 473, t, 0.2, 0.05 * v, this.master, { atk: 0.001, cut: 2400 });
     this.noise(t + 0.03, 0.35 + 0.5 * v, 0.28 * v, 'bandpass', 2600, this.master, 1.4);      // rayón / arrastre de chapa
     if (glass) for (let i = 0; i < 6; i++) this.noise(t + 0.02 + i * 0.045, 0.09, 0.22 * v, 'highpass', 5200 + Math.random() * 2500, this.master, 0.8);   // vidrio
+  }
+  wiperSwish(state) {
+    if (!this._ok() || !state) return; const t = this.ctx.currentTime + 0.01;
+    this.noise(t, 0.5, 0.05, 'bandpass', 1500, this.master, 0.5); this.osc('sine', 90, t + 0.5, 0.08, 0.05, this.master, { atk: 0.003 });
   }
   horn(big) {
     const t = this.ctx.currentTime, f = big ? [233, 294] : [370, 466], len = big ? 0.5 : 0.28;
