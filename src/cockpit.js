@@ -3,7 +3,7 @@
 // capó con abolladuras (shape key damage_front) y parabrisas astillado según el daño frontal.
 import * as THREE from 'three';
 
-const EYE = new THREE.Vector3(-0.36, 1.15, 0.0);          // ojos del conductor (marco del auto, sobre el piso)
+const EYE = new THREE.Vector3(-0.36, 1.24, 0.0);          // ojos del conductor (marco del auto, sobre el piso)
 const WIPER = { l: { x: -0.62 }, r: { x: 0.0 } }, WN = new THREE.Vector3(0, 0.81, -0.58);   // pivotes (sobre el parabrisas) y su normal
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -183,7 +183,7 @@ export class Cockpit {
     if (L.yaw) { eye.x += Math.sin(L.yaw) * -0.04; eye.z -= (1 - Math.cos(L.yaw)) * 0.05; }
     const pos = this.root.localToWorld(eye); cam.position.copy(pos);
     const bx = b ? b.rotation.x * 0.55 : 0, bz = b ? b.rotation.z * 0.35 : 0;
-    cam.rotation.set(bx + L.pitch + this.head.z * -0.4, car.theta + L.yaw, bz, 'YXZ');
+    cam.rotation.set(bx - 0.07 + L.pitch + this.head.z * -0.4, car.theta + L.yaw, bz, 'YXZ');
     const fov = 78 + 10 * speedNorm + 12 * tk; if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     // volante sincronizado con el giro real de las ruedas delanteras (hasta ±3.6 rad ≈ ±206°)
     if (this.wheel) { const a = (car.steerAng ?? 0) / 0.55 * 3.6; this.wheel.quaternion.copy(this.wheelQ0).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a)); }

@@ -954,7 +954,7 @@ def mirror_quad(m, key, c, w, h, phi, pitch=0.0):
     """Cara de espejo centrada en c, normal local -Y girada phi (rad, eje Z) y pitch (eje X)."""
     R = Matrix.Rotation(phi, 3, 'Z') @ Matrix.Rotation(pitch, 3, 'X'); c = Vector(c)
     pts = [c + R @ Vector(q) for q in ((-w / 2, 0, -h / 2), (w / 2, 0, -h / 2), (w / 2, 0, h / 2), (-w / 2, 0, h / 2))]
-    quad(m, key, pts)
+    quad(m, key, pts, ((0, 1), (1, 1), (1, 0), (0, 0)))   # v invertida: glTF usa origen arriba-izquierda (si no, tablero y espejos salen al revés)
 
 HOOD_NX, HOOD_NY = 28, 44
 def hood_z(x, y): return 0.895 - 0.085 * ((y - 0.98) / 1.17) + 0.05 * (abs(x) / 0.8) ** 2 + 0.028 * math.exp(-(x / 0.16) ** 2)
