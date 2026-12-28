@@ -17,7 +17,7 @@ export class UI {
     this.garage = div('garage', `<div class="panel side"><h2>GARAJE</h2>
       <div class="gl">Vehículo</div><div class="vh">${VEHICLES.map(v => `<button data-k="vehicle" data-c="${v.id}">${v.name}</button>`).join('')}</div>
       <div class="gl">Color de carrocería</div><div class="sws">${sw(BODY, 'body')}<input type="color" data-k="body" title="Personalizado"></div>
-      <div class="gl">Neones / turbinas</div><div class="sws">${sw(NEON, 'neon')}<input type="color" data-k="neon" title="Personalizado"></div>
+      <div class="gl">Neones / cálipers</div><div class="sws">${sw(NEON, 'neon')}<input type="color" data-k="neon" title="Personalizado"></div>
       <div class="rb"><button data-a="menu">Listo</button></div></div>`);
     this.pause = div('pause', `<div class="panel"><h2>PAUSA</h2>
       <label>Volumen general <input type="range" id="vol" min="0" max="100"><b id="volv"></b></label>

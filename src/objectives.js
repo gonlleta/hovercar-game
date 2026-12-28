@@ -96,10 +96,10 @@ export class Objectives {
   update(dt, car, traffic, hit) {
     this.t += dt; this.cool = Math.max(0, this.cool - dt);
     const kmh = Math.abs(car.v) * 3.6, fwd = [-Math.sin(car.theta), -Math.cos(car.theta)];
-    // Casi choque: pasar a < 2.5 m (borde a borde) de un hover-taxi o colectivo a > 160 km/h sin tocarlo
+    // Casi choque: pasar a < 2.5 m (borde a borde) de un taxi o colectivo a > 160 km/h sin tocarlo
     if (hit) { this.combo = 0; this.comboT = 0; for (const c of traffic.cars) c.nmin = undefined; }
     for (const c of traffic.cars) {
-      const mdl = c.ty.def.model; if (mdl !== 'hover_taxi' && mdl !== 'colectivo_futurista') continue;
+      const mdl = c.ty.def.model; if (mdl !== 'taxi_ba' && mdl !== 'colectivo_ba') continue;
       let d = 1e9; for (const off of c.ty.def.hit) d = Math.min(d, Math.hypot(c.x - Math.sin(c.th) * off - car.x, c.z - Math.cos(c.th) * off - car.z));
       const gap = d - (1.5 + c.ty.def.r);
       if (gap < 2.5 && gap > 0) { if (c.nmin === undefined) c.nmin = { gap, kmh: 0 }; if (gap < c.nmin.gap) c.nmin.gap = gap; c.nmin.kmh = Math.max(c.nmin.kmh, kmh); }

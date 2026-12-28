@@ -1,143 +1,72 @@
 import * as THREE from 'three';
-import { box, cyl, ring, merge, glowColor } from './vehicles.js';
 import { beamGeometry, beamMaterial, beamMatrix } from './beams.js';
-import { paintMaterial, matteMaterial, mechMaterial, vehicleGlowMaterial } from './materials.js';
-
-const BODY = new THREE.Color(0.85, 0.9, 1), MATTE = new THREE.Color(0.1, 0.11, 0.14), MECH = new THREE.Color(0.6, 0.62, 0.68);
-
-// Hovercar del jugador: carrocería metálica con clearcoat, paneles mate, mecánica cepillada, brillos y barra de freno.
-function buildPlayerModel() {
-  const cy = glowColor(0x30e0ff, 2.3), mg = glowColor(0xff40d0, 3);
-  const paint = merge([
-    box(1.8, 0.45, 4, [0, 0.5, 0], BODY),
-    box(1.2, 0.28, 1.7, [0, 0.43, -2.5], BODY, [0.14, 0, 0]),
-  ]);
-  const matte = merge([
-    box(1.1, 0.38, 1.5, [0, 0.9, 0.3], new THREE.Color(0.03, 0.04, 0.09)),
-    box(1.9, 0.07, 0.5, [0, 1.05, 1.9], MATTE),
-    box(0.08, 0.35, 0.3, [-0.6, 0.85, 1.85], MATTE), box(0.08, 0.35, 0.3, [0.6, 0.85, 1.85], MATTE),
-    // estabilizadores laterales
-    box(0.35, 0.22, 2.6, [-1.5, 0.38, 0.3], MATTE), box(0.35, 0.22, 2.6, [1.5, 0.38, 0.3], MATTE),
-    box(0.7, 0.07, 1.1, [-1.15, 0.5, 0.6], MATTE), box(0.7, 0.07, 1.1, [1.15, 0.5, 0.6], MATTE),
-    box(0.06, 0.5, 0.9, [-1.62, 0.7, 1.3], MATTE), box(0.06, 0.5, 0.9, [1.62, 0.7, 1.3], MATTE),
-  ]);
-  const mechParts = [];
-  for (const tx of [-0.8, 0.8]) {
-    mechParts.push(cyl(0.34, 0.38, 0.7, [tx, 0.45, 2.1], MECH));
-    for (let i = 0; i < 8; i++) { // álabes de la turbina
-      const a = i / 8 * Math.PI * 2;
-      mechParts.push(box(0.035, 0.2, 0.05, [tx + Math.cos(a) * 0.14, 0.45 + Math.sin(a) * 0.14, 2.42], MECH, [0, 0, a - Math.PI / 2 + 0.35]));
-    }
-    for (let i = 0; i < 10; i++) { // tornillos del aro
-      const a = i / 10 * Math.PI * 2;
-      mechParts.push(cyl(0.022, 0.022, 0.06, [tx + Math.cos(a) * 0.36, 0.45 + Math.sin(a) * 0.36, 2.44], MECH));
-    }
-  }
-  const mech = merge(mechParts);
-  const glow = merge([
-    ring(0.28, 0.05, [-0.8, 0.45, 2.46], cy), ring(0.28, 0.05, [0.8, 0.45, 2.46], cy),
-    cyl(0.07, 0.07, 0.04, [-0.8, 0.45, 2.46], glowColor(0xffffff, 1.6)), cyl(0.07, 0.07, 0.04, [0.8, 0.45, 2.46], glowColor(0xffffff, 4)),
-    box(1.5, 0.06, 3.4, [0, 0.2, 0], cy),
-    box(0.05, 0.05, 3.4, [-0.93, 0.55, 0], cy), box(0.05, 0.05, 3.4, [0.93, 0.55, 0], cy),
-    box(0.4, 0.05, 0.1, [-1.5, 0.38, -1.05], mg), box(0.4, 0.05, 0.1, [1.5, 0.38, -1.05], mg),
-  ]);
-  const tail = box(1.0, 0.09, 0.06, [0, 0.62, 2.03], new THREE.Color(1, 1, 1));
-  const g = new THREE.Group();
-  const glowM = vehicleGlowMaterial(), tailM = vehicleGlowMaterial();
-  tailM.color.setRGB(3.2, 0.1, 0.2);
-  g.add(new THREE.Mesh(paint, paintMaterial()), new THREE.Mesh(matte, matteMaterial()), new THREE.Mesh(mech, mechMaterial()),
-    new THREE.Mesh(glow, glowM), new THREE.Mesh(tail, tailM));
-  g.userData = { glowM, tailM };
-  return g;
-}
 
 const VMAX = 42, VMAX_TURBO = 84, VREV = -11;   // m/s: 150 km/h normal, ~290 km/h con nitro
 const NITRO_DRAIN = 0.16, NITRO_REGEN = 0.05;     // barra 0..1 por segundo (turbo ≈ 6 s de barra llena; recarga lenta ≈ 20 s)
 const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };   // m/s (≈150 km/h adelante)
 
-// Auto del jugador en conducción libre: rumbo θ (adelante = (-sinθ, -cosθ)), velocidad con signo, giro suavizado,
+// Auto del jugador (auto real con ruedas apoyadas en y=0) en conducción libre: rumbo θ (adelante = (-sinθ, -cosθ)), velocidad con signo, giro suavizado,
 // inclinación lateral (banking) y colisiones suaves contra manzanas, medianas, Obelisco y bordes del circuito.
 export class Car {
   constructor(scene) {
     this.mesh = new THREE.Group();
-    this.model = buildPlayerModel();
+    this.model = new THREE.Group();          // se reemplaza por el GLB de Blender (useModel)
     this.mesh.add(this.model);
     this.position = this.mesh.position;
     this.nitro = 1; this.nitroLock = false; this.turbo = false; this.turboK = 0; this.drifting = false; this.slip = 0; this.course = 0;
     this.x = 0; this.z = 0; this.theta = 0; this.v = 0; this.steer = 0; this.omega = 0; this.t = 0; this.bumped = 0;
-    this.light = new THREE.PointLight(0x30e0ff, 18, 16, 2); this.light.position.set(0, 0.6, 0); this.mesh.add(this.light);
-    this.tailLight = new THREE.PointLight(0xff1830, 5, 9, 2); this.tailLight.position.set(0, 0.7, 3.2); this.mesh.add(this.tailLight); // resplandor rojo trasero
-    // faros delanteros y resplandor trasero (conos volumétricos)
+    this.wheels = []; this.rearZ = 1.4; this.track = 0.8; this.roll = 0; this.pitch = 0; this.acc = 0; this.pop = 0; this.turboPrev = false;
+    // faros delanteros: SpotLight que ilumina el asfalto mojado adelante (sin sombras: barato)
+    this.head = new THREE.SpotLight(0xfff0d8, 70, 38, 0.52, 0.65, 1.4); this.head.position.set(0, 0.75, -1.6);
+    this.head.target.position.set(0, 0, -14); this.mesh.add(this.head, this.head.target);
+    this.tailLight = new THREE.PointLight(0xff1830, 4, 8, 2); this.tailLight.position.set(0, 0.7, 2.6); this.mesh.add(this.tailLight);   // resplandor rojo trasero
+    // conos volumétricos de los faros y de las luces traseras
     const beam = (color, intensity, ...args) => {
       const b = new THREE.Mesh(beamGeometry, beamMaterial({ color, intensity }));
       b.matrixAutoUpdate = false; b.matrix.copy(beamMatrix(...args)); b.frustumCulled = false; this.mesh.add(b);
     };
-    for (const x of [-0.55, 0.55]) beam([0.7, 0.95, 1], 0.14, x, 0.55, -2.3, 0, -0.05, -1, 22, 3.4);
-    beam([1, 0.08, 0.12], 0.5, 0, 0.65, 2.1, 0, 0, 1, 5, 2);
+    for (const x of [-0.55, 0.55]) beam([0.7, 0.95, 1], 0.12, x, 0.6, -2.2, 0, -0.05, -1, 20, 3.0);
+    beam([1, 0.08, 0.12], 0.4, 0, 0.65, 2.25, 0, 0, 1, 4, 1.8);
     scene.add(this.mesh);
     this.setPose(0, 0, 0);
   }
-  // Reemplaza el modelo procedural por el GLB de Blender (frente -Z, base en y=0, ~4.4 m)
+  // Reemplaza el modelo por el GLB de Blender (frente -Z, neumáticos exactamente en y=0, escala 1).
+  // Las ruedas (wheel_fl/fr/rl/rr, pivote en el eje) quedan fijas al piso y sólo giran/doblan; la carrocería cuelga de un
+  // grupo `body` que se inclina levemente (suspensión: balanceo en curvas, cabeceo al acelerar/frenar).
   useModel(root) {
     if (!root) return;
     const m = root.clone(true);
-    const emit = {}; this.mats = {}; this.orig = {};
+    this.mats = {}; this.orig = {};
     m.traverse(o => {
       if (!o.isMesh) return;
       o.material = o.material.clone();
       const n = o.material.name; this.mats[n] = o.material; this.orig[n] = { c: o.material.color.clone(), e: o.material.emissive?.clone() };
-      if (n.startsWith('emit_')) { o.material.toneMapped = false; emit[n] = o.material; }
+      if (n.startsWith('emit_')) o.material.toneMapped = false;
       o.frustumCulled = false;
     });
     this.mesh.remove(this.model);
-    m.position.y = 0.05;
-    this.model = m;
-    this.model.userData = { amber: emit.emit_amber, tail: emit.emit_tail, base: { amber: emit.emit_amber?.emissiveIntensity ?? 6, tail: emit.emit_tail?.emissiveIntensity ?? 8 } };
+    const body = new THREE.Group(); body.position.y = 0.45;
+    const wheels = [];
+    for (const n of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
+      const w = m.getObjectByName(n); if (!w) continue;
+      const bb = new THREE.Box3().setFromObject(w);
+      w.rotation.order = 'YXZ';
+      wheels.push({ node: w, r: (bb.max.y - bb.min.y) / 2, front: n.startsWith('wheel_f'), spin: 0, y0: w.position.y, z: w.position.z, x: w.position.x });
+    }
+    for (const c of [...m.children]) if (!wheels.some(w => w.node === c)) { c.position.y -= 0.45; body.add(c); }
+    m.add(body);
+    this.body = body; this.wheels = wheels; this.model = m;
+    const rear = wheels.filter(w => !w.front); this.rearZ = rear.length ? rear[0].z : 1.4; this.track = rear.length ? Math.abs(rear[0].x) : 0.8;
+    const em = n => this.mats[n];
+    this.model.userData = { head: em('emit_head'), tail: em('emit_tail'), brake: em('emit_brake'), amber: em('emit_amber'),
+      base: { head: em('emit_head')?.emissiveIntensity ?? 3, tail: em('emit_tail')?.emissiveIntensity ?? 2.6, brake: em('emit_brake')?.emissiveIntensity ?? 1.2, amber: em('emit_amber')?.emissiveIntensity ?? 2.5 } };
     this.mesh.add(m);
-    this.tailLight.position.set(0, 0.7, 2.4);
     this.glb = true;
     this.onModel?.(this);   // el sistema de daño re-enlaza las piezas del nuevo modelo
   }
-  // Llamas de nitro modeladas en Blender (nitro_flame.glb): una por turbina, aditivas y con degradado
-  // brillante en la boquilla -> transparente en la punta. Escala/parpadeo según turboK.
-  useFlame(root) {
-    if (!root) return;
-    this.flames = [];
-    const gain = { flame_outer: 0.9, flame_mid: 0.95, flame_core: 1.0, flame_diamond: 1.0 };
-    for (const side of [-1, 1]) {
-      const f = root.clone(true);
-      f.traverse(o => {
-        if (!o.isMesh) return;
-        const base = o.material.emissive?.clone() ?? new THREE.Color(1, 0.5, 0.1), g = gain[o.material.name] ?? 1;
-        o.geometry = o.geometry.clone();
-        const pos = o.geometry.attributes.position, col = new Float32Array(pos.count * 4);
-        let zmax = 0.001; for (let i = 0; i < pos.count; i++) zmax = Math.max(zmax, pos.getZ(i));
-        for (let i = 0; i < pos.count; i++) {
-          const k = Math.pow(1 - pos.getZ(i) / zmax, 1.3);
-          col.set([base.r * g, base.g * g, base.b * g, k], i * 4);
-        }
-        o.geometry.setAttribute('color', new THREE.BufferAttribute(col, 4));
-        o.material = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-        o.material.opacity = 0.9; o.frustumCulled = false;
-      });
-      f.userData.side = side; f.position.set(side * 0.52, 0.45, 2.25); f.visible = false; f.userData.ph = Math.random() * 6;
-      this.mesh.add(f); this.flames.push(f);
-    }
-  }
-  setNozzle(x, y, z) { for (const f of this.flames || []) f.position.set(f.userData.side * x, y, z); }
-  updateFlame() {
-    if (!this.flames) return;
-    const k = this.turboK, show = k > 0.03;
-    for (const f of this.flames) {
-      f.visible = show && this.model.visible;
-      if (!show) continue;
-      const fl = 1 + 0.12 * Math.sin(this.t * 41 + f.userData.ph) + 0.06 * Math.sin(this.t * 73 + f.userData.ph * 2);
-      f.scale.set(0.6 + 0.5 * k, 0.6 + 0.5 * k, k * fl * 1.1);
-    }
-  }
   setPose(x, z, theta) {
     this.x = x; this.z = z; this.theta = theta; this.course = theta; this.slip = 0; this.v = 0; this.steer = 0; this.omega = 0;
-    this.mesh.position.set(x, 0.35, z); this.mesh.rotation.y = theta;
+    this.mesh.position.set(x, 0, z); this.mesh.rotation.y = theta; this.acc = 0;
   }
   get forward() { return [-Math.sin(this.theta), -Math.cos(this.theta)]; }
   // choque con un vehículo/obstáculo: empuja y quita velocidad según el ángulo de impacto
@@ -179,22 +108,32 @@ export class Car {
     const p = { x: this.x, z: this.z }, hit = collide(p, 1.5);
     if (hit) { this.x = p.x; this.z = p.z; this.bump(hit.nx, hit.nz); }
     this.bumped = Math.max(0, this.bumped - dt * 2.5);
-    this.position.set(this.x, 0.35 + Math.sin(this.t * 3) * 0.06, this.z);
+    this.position.set(this.x, 0, this.z);
     this.mesh.rotation.y = this.theta;
-    // banking: se inclina hacia adentro de la curva; leve guiñada visual extra
-    const roll = THREE.MathUtils.clamp(this.omega * 0.2 * Math.min(1, sp / 14), -0.38, 0.38);
-    this.model.rotation.z += (roll - this.model.rotation.z) * Math.min(1, dt * 10);
-    this.model.rotation.y = -this.omega * 0.05;
-    const braking = brakeOn && this.v > 0.5, ud = this.model.userData;
-    this.tailLight.intensity += ((braking ? 16 : 5) - this.tailLight.intensity) * Math.min(1, dt * 12);
-    const thr = throttleOn ? 1 : 0;
-    this.updateFlame();
-    if (this.glb) {
-      if (ud.amber) ud.amber.emissiveIntensity = ud.base.amber * (1 + thr * 0.8 + this.turboK * 1.1 + Math.sin(this.t * 25) * 0.05) * (this.lk?.amber ?? 1);
-      if (ud.tail) ud.tail.emissiveIntensity = ud.base.tail * (braking ? 1.8 : 1) * (this.lk?.tail ?? 1);
-      return;
+    // ruedas: giro según la velocidad real (v / radio) y dirección de las delanteras según el volante
+    const steerAng = this.steer * 0.5 * (1 - Math.min(0.6, sp / 90));
+    for (const w of this.wheels) {
+      w.spin += this.v * dt / w.r; w.node.rotation.x = -w.spin % (Math.PI * 2);
+      if (w.front) w.node.rotation.y = steerAng;
     }
-    ud.glowM.color.setScalar(1 + thr * 0.8 + Math.sin(this.t * 25) * 0.05);
-    ud.tailM.color.setRGB(braking ? 6 : 3.2, braking ? 0.2 : 0.1, braking ? 0.3 : 0.2);
+    // suspensión: balanceo hacia afuera de la curva, cabeceo atrás al acelerar y adelante al frenar
+    const a = (this.v - (this.vPrev ?? this.v)) / Math.max(dt, 1e-3); this.vPrev = this.v;
+    this.acc += (THREE.MathUtils.clamp(a, -40, 40) - this.acc) * Math.min(1, dt * 6);
+    const rollT = THREE.MathUtils.clamp(-this.omega * 0.05 * Math.min(1, sp / 14) - this.slip * 0.04, -0.075, 0.075);
+    const pitchT = THREE.MathUtils.clamp(this.acc * 0.0017, -0.045, 0.05);
+    this.roll += (rollT - this.roll) * Math.min(1, dt * 7); this.pitch += (pitchT - this.pitch) * Math.min(1, dt * 7);
+    if (this.body) { this.body.rotation.z = this.roll; this.body.rotation.x = this.pitch; }
+    const braking = (brakeOn && this.v > 0.5) || this.drifting, ud = this.model.userData;
+    this.tailLight.intensity += ((braking ? 12 : 3) - this.tailLight.intensity) * Math.min(1, dt * 12);
+    // backfire: chisporroteo de escape al activar/soltar el turbo y esporádico mientras está activo
+    if (this.turbo !== this.turboPrev) { this.pop = 1; this.turboPrev = this.turbo; }
+    else if (this.turbo && Math.random() < dt * 3) this.pop = 1;
+    if (this.glb) {
+      if (ud.head) ud.head.emissiveIntensity = ud.base.head * (this.lk?.white ?? 1);
+      if (ud.tail) ud.tail.emissiveIntensity = ud.base.tail * (this.lk?.tail ?? 1);
+      if (ud.brake) ud.brake.emissiveIntensity = ud.base.brake * (braking ? 3.0 : 1) * (this.lk?.tail ?? 1);
+      if (ud.amber) ud.amber.emissiveIntensity = ud.base.amber * (this.lk?.amber ?? 1);
+      this.head.intensity = 70 * (this.lk?.white ?? 1);
+    }
   }
 }

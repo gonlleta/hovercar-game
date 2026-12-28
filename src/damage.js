@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { Particles } from './effects.js';
 
-// Sistema de daño direccional. Usa las piezas y Shape Keys exportadas desde Blender (hovercar.glb / hover_taxi.glb):
-// body_main, hood, bumper_*, fender_*, spoiler_rear, stabilizer_*, windshield, windshield_crack, thruster_*
+// Sistema de daño direccional. Usa las piezas y Shape Keys exportadas desde Blender (player_car.glb / taxi_ba.glb):
+// body_main, hood, bumper_*, fender_*, spoiler_rear, mirror_*, windshield, windshield_crack
 // con morph targets damage_front / damage_left / damage_right / damage_rear.
 const ZONES = ['front', 'left', 'right', 'rear'];
 const KEYS = { front: 'damage_front', left: 'damage_left', right: 'damage_right', rear: 'damage_rear' };
-const DETACH = { front: ['bumper_front'], rear: ['spoiler_rear', 'bumper_rear'], left: ['stabilizer_left'], right: ['stabilizer_right'] };
+const DETACH = { front: ['bumper_front'], rear: ['spoiler_rear', 'bumper_rear'], left: ['mirror_left', 'fender_left'], right: ['mirror_right', 'fender_right'] };
 const TALLER = { x: 14, z: 40, r: 8 };
 const SCRATCH_MATS = ['paint_red', 'paint', 'black_matte', 'taxi_yellow'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -29,7 +29,7 @@ export class Damage {
   bind(car) {
     this.restoreAll(); this.car = car; this.parts = {}; this.meshes = [];
     const model = car.model;
-    for (const n of ['body_main', 'hood', 'bumper_front', 'bumper_rear', 'fender_left', 'fender_right', 'spoiler_rear', 'stabilizer_left', 'stabilizer_right', 'windshield', 'thruster_left', 'thruster_right', 'windshield_crack']) {
+    for (const n of ['body_main', 'hood', 'bumper_front', 'bumper_rear', 'fender_left', 'fender_right', 'spoiler_rear', 'mirror_left', 'mirror_right', 'windshield', 'windshield_crack']) {
       const node = model.getObjectByName(n); if (!node) continue;
       const meshes = []; node.traverse(o => { if (o.isMesh) meshes.push(o); });
       this.parts[n] = { name: n, node, meshes, parent: node.parent, pos: node.position.clone(), quat: node.quaternion.clone(), off: false };
@@ -145,7 +145,7 @@ export class Damage {
     this.lights(dt, car); this.fxLoop(dt, car); this.physics(dt); this.smoke.update(dt); this.hudUpdate();
   }
 
-  // ---- fallas eléctricas: turbinas/luces parpadean con cortocircuitos y se apagan con daño alto ----
+  // ---- fallas eléctricas: luces parpadean con cortocircuitos y se apagan con daño alto ----
   lights(dt, car) {
     const T = this.total, ud = car.model.userData;
     const fail = (id, d) => {
@@ -158,8 +158,6 @@ export class Damage {
     this.lk.tail = fail('tail', this.infl.rear);
     this.lk.white = fail('white', this.infl.front);
     car.lk = this.lk;
-    const w = car.mats?.emit_white; if (w) { if (w.userData.b === undefined) w.userData.b = w.emissiveIntensity; w.emissiveIntensity = w.userData.b * this.lk.white; }
-    const hl = car.mats?.emit_head; if (hl) { if (hl.userData.b === undefined) hl.userData.b = hl.emissiveIntensity; hl.emissiveIntensity = hl.userData.b * this.lk.white; }
   }
 
   // ---- humo gris/oscuro y chispas ocasionales con >50% de daño total ----

@@ -8,9 +8,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 // tipos de tráfico: modelo, cantidad, pintura teñible, largo medio y círculos de colisión (offsets a lo largo del auto)
 const TYPES = [
   { model: 'traffic_sedan', n: 7, tint: 'paint', half: 2.5, hit: [0], r: 1.5, vmax: [9, 13] },
-  { model: 'traffic_van', n: 5, tint: 'paint', half: 2.75, hit: [0], r: 1.6, vmax: [8, 11] },
-  { model: 'hover_taxi', n: 7, tint: null, half: 2.55, hit: [0], r: 1.5, vmax: [10, 14] },
-  { model: 'colectivo_futurista', n: 5, tint: null, half: 5.3, hit: [-2.8, 2.8], r: 1.7, vmax: [7, 10] },
+  { model: 'traffic_suv', n: 5, tint: 'paint', half: 2.45, hit: [0], r: 1.6, vmax: [8, 11] },
+  { model: 'taxi_ba', n: 7, tint: null, half: 2.5, hit: [0], r: 1.5, vmax: [10, 14] },
+  { model: 'colectivo_ba', n: 5, tint: null, half: 5.3, hit: [-2.8, 2.8], r: 1.7, vmax: [7, 10] },
 ];
 const dang = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 
@@ -117,7 +117,7 @@ export class Traffic {
     const m = this._m, q = this._q, p = this._p, S = this._s;
     for (const c of cars) {
       q.setFromAxisAngle(UP, c.th);
-      m.compose(p.set(c.x, 0.35 + Math.sin(this.t * 3 + c.k) * 0.05, c.z), q, S);
+      m.compose(p.set(c.x, 0, c.z), q, S);
       for (const im of c.ty.meshes) im.setMatrixAt(c.slot, m);
       const h = c.ty.def.half, fx = -Math.sin(c.th), fz = -Math.cos(c.th);
       this.beams.setMatrixAt(c.k, beamMatrix(c.x + fx * h, 0.55, c.z + fz * h, fx, -0.06, fz, 15, 3));

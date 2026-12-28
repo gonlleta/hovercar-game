@@ -13,7 +13,7 @@ export class GameAudio {
     this.station = Number.isInteger(saved.radio) && saved.radio >= 0 && saved.radio < STATIONS.length ? saved.radio : 0;
     this._radioVol = clamp(Number(saved.radioVol ?? 0.8), 0, 1); this.paused = false;
     this.ctx = null; this.ready = false; this.onStation = null;   // onStation(nombre): aviso en el HUD
-    this.thr = 0; this.turbo = 0; this.prev = new Map(); this.hornT = 0; this.stepN = 0;
+    this.thr = 0; this.turbo = 0; this.gear = 0; this.shiftT = 0; this.turboWas = false; this.rpm = 900; this.gearNow = 1; this.prev = new Map(); this.hornT = 0; this.stepN = 0;
     const arm = () => this.init();
     for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, arm, { passive: true });
     this._arm = arm;
@@ -55,16 +55,16 @@ export class GameAudio {
     const loop = (buf, dest) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; s.connect(dest); s.start(); return s; };
     const gain = (v, dest = this.master) => { const g = c.createGain(); g.gain.value = v; g.connect(dest); return g; };
     const filt = (type, f, q = 0.7, dest) => { const x = c.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; if (dest) x.connect(dest); return x; };
-    // --- motor / turbina ---
+    // --- motor deportivo V6 (RPM dinámico, 6 marchas automáticas) + silbido de turbo ---
     this.engGain = gain(0.0);
     this.engLP = filt('lowpass', 400, 1.2, this.engGain);
-    this.o1 = c.createOscillator(); this.o1.type = 'sawtooth'; this.o2 = c.createOscillator(); this.o2.type = 'triangle';
+    this.o1 = c.createOscillator(); this.o1.type = 'sawtooth'; this.o2 = c.createOscillator(); this.o2.type = 'square';
     this.whine = c.createOscillator(); this.whine.type = 'sine';
     this.whineG = gain(0.0, this.master);
     const g1 = gain(0.5, this.engLP), g2 = gain(0.45, this.engLP);
     this.o1.connect(g1); this.o2.connect(g2); this.whine.connect(this.whineG);
     for (const o of [this.o1, this.o2, this.whine]) o.start();
-    // turbo: rugido grave (ruido marrón + sub)
+    // escape a fondo con turbo: rugido grave (ruido marrón + sub)
     this.rumbleG = gain(0.0);
     loop(this.brown, filt('lowpass', 180, 0.8, this.rumbleG));
     this.sub = c.createOscillator(); this.sub.type = 'sawtooth'; this.sub.frequency.value = 38; this.sub.connect(filt('lowpass', 120, 0.7, this.rumbleG)); this.sub.start();
@@ -164,14 +164,23 @@ export class GameAudio {
     const c = this.ctx, now = c.currentTime, kmh = Math.abs(car.v) * 3.6, f = clamp(kmh / 260, 0, 1);
     this.thr += ((input.throttle ? 1 : 0) - this.thr) * Math.min(1, 5 * dt);
     this.turbo += ((car.turbo ? 1 : 0) - this.turbo) * Math.min(1, 6 * dt);
-    const pitch = 1 + this.turbo * 0.22, base = (52 + 120 * f + 26 * this.thr) * pitch;
+    // caja automática de 6 marchas por km/h: el régimen sube dentro de cada marcha y cae al subir de cambio
+    const GEARS = [55, 95, 140, 190, 240, 300];
+    let gear = GEARS.findIndex(m => kmh < m); if (gear < 0) gear = 5;
+    if (gear !== this.gear) { if (gear > this.gear) this.shiftT = now + 0.10; this.gear = gear; }
+    const frac = Math.min(1, kmh / GEARS[gear]), rpm = Math.max(900, 1000 + 6200 * frac * (0.82 + 0.18 * this.thr)), shifting = now < this.shiftT;
     const set = (p, v, tc = 0.06) => p.setTargetAtTime(v, now, tc);
-    set(this.o1.frequency, base); set(this.o2.frequency, base * 2.01);
-    set(this.whine.frequency, (380 + 1500 * f + 220 * this.thr) * pitch);
-    set(this.engLP.frequency, 260 + 2400 * f + 500 * this.thr);
-    set(this.engGain.gain, 0.05 + 0.14 * f + 0.05 * this.thr);
-    set(this.whineG.gain, 0.006 + 0.03 * f);
-    set(this.rumbleG.gain, this.turbo * 0.5); set(this.sub.frequency, 36 + 10 * this.turbo);
+    const hz = rpm / 60 * 3;                                  // V6: 3 explosiones por vuelta
+    set(this.o1.frequency, hz, 0.03); set(this.o2.frequency, hz * 0.5, 0.03);
+    set(this.whine.frequency, 2400 + 3200 * this.turbo + 900 * frac);
+    set(this.engLP.frequency, 500 + rpm * 0.5 + 900 * this.thr, 0.05);
+    set(this.engGain.gain, shifting ? 0.02 : 0.07 + 0.08 * this.thr + 0.05 * frac + 0.04 * this.turbo, 0.025);
+    set(this.whineG.gain, 0.003 * this.thr + 0.022 * this.turbo);
+    set(this.rumbleG.gain, this.turbo * 0.3); set(this.sub.frequency, 34 + rpm / 220);
+    if (this.turboWas && !car.turbo) this.noise(now + 0.01, 0.45, 0.18, 'bandpass', 2600, this.master, 1.6);   // blow-off al soltar el turbo
+    if (!this.turboWas && car.turbo) this.noise(now, 0.25, 0.1, 'lowpass', 700, this.master, 0.8);             // golpe de escape al activar
+    this.turboWas = car.turbo;
+    this.rpm = rpm; this.gearNow = gear + 1;
     set(this.screechG.gain, car.drifting && Math.abs(car.slip) > 0.12 ? 0.05 + 0.1 * Math.min(1, Math.abs(car.slip) / 0.6) : 0, 0.05);
     set(this.rainG.gain, 0.085 + 0.02 * f);
     // tráfico cercano: whoosh al cruzarse a alta velocidad relativa, bocina de taxis/colectivos que se acercan por delante
@@ -185,8 +194,8 @@ export class GameAudio {
       if (p < 9 && d > p && rel > 12 && !(v.wh > now)) {   // mínimo de distancia superado: pasó junto al auto
         v.wh = now + 1; this.whoosh(clamp(rel / 45, 0.25, 1) * clamp(1.2 - p / 9, 0.3, 1), dx * -fz + dz * fx);
       }
-      const big = v.ty.def.model === 'hover_taxi' || v.ty.def.model === 'colectivo_futurista';
-      if (big && this.hornT <= 0 && d < 11 && car.v > 6 && (dx * fx + dz * fz) / (d || 1) > 0.6) { this.horn(v.ty.def.model === 'colectivo_futurista'); this.hornT = 3; }
+      const big = v.ty.def.model === 'taxi_ba' || v.ty.def.model === 'colectivo_ba';
+      if (big && this.hornT <= 0 && d < 11 && car.v > 6 && (dx * fx + dz * fz) / (d || 1) > 0.6) { this.horn(v.ty.def.model === 'colectivo_ba'); this.hornT = 3; }
     }
   }
   whoosh(v, side) {

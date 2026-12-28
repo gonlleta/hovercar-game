@@ -31,7 +31,6 @@ const models = await loadModels();
 const car = new Car(scene), world = new World(scene, reflection, models), traffic = new Traffic(scene, models);
 const look = loadLook();
 try { applyLook(car, models, look); } catch (e) { console.warn('[models] error integrando GLB', e); }
-try { car.useFlame(models.nitro_flame); } catch (e) { console.warn('[models] error en llama de nitro', e); }
 car.setPose(14, 24, 0);   // arranca en la 9 de Julio, mirando al Obelisco
 car.mesh.visible = false; // el juego arranca en el menú principal
 world.stream(14, 24, 999);
@@ -42,7 +41,7 @@ const audio = new GameAudio(), hud = new Hud();
 // vida urbana: semáforos, bocinas del tráfico, drones y tormenta
 const signals = new Signals(scene), drones = new Drones(scene, traffic.edges), storm = new Storm({ scene, hemi, sun, sky, audio });
 traffic.signals = signals;
-traffic.onHonk = c => { if (audio.ready && Math.hypot(c.x - car.x, c.z - car.z) < 50) audio.horn(c.ty.def.model === 'colectivo_futurista'); };
+traffic.onHonk = c => { if (audio.ready && Math.hypot(c.x - car.x, c.z - car.z) < 50) audio.horn(c.ty.def.model === 'colectivo_ba'); };
 const GHOST = { x: 0, z: 200, v: 0, bump() {} };   // 'jugador' invisible para el tráfico mientras el menú está activo
 audio.onStation = n => hud.toast(n);
 // daño y choques: morph targets de Blender por zona, piezas sueltas, fallas eléctricas, humo y reparación (F / TALLER)

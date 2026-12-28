@@ -41,13 +41,14 @@ export class Particles {
   }
 }
 
-// Efectos del hovercar: chispas y spray de agua al derrapar, estela luminosa de las turbinas con nitro.
+// Efectos del auto: spray de agua detrás de las ruedas traseras (proporcional a la velocidad), humo/chirrido de goma al derrapar
+// y llamarada de escape (backfire) al activar/soltar el turbo.
 export class Effects {
   constructor(scene) {
     this.sparks = new Particles(scene, 300, THREE.AdditiveBlending);
-    this.spray = new Particles(scene, 500, THREE.NormalBlending);
-    this.trail = new Particles(scene, 260, THREE.AdditiveBlending);
-    this.acc = { s: 0, w: 0, t: 0 };
+    this.spray = new Particles(scene, 600, THREE.NormalBlending);
+    this.trail = new Particles(scene, 200, THREE.AdditiveBlending);
+    this.acc = { s: 0, w: 0, t: 0, d: 0 };
   }
   setScale(renderer, camera) { // metros → píxeles
     const u = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
@@ -56,20 +57,28 @@ export class Effects {
   update(dt, car) {
     const st = Math.sin(car.theta), ct = Math.cos(car.theta), sc = Math.sin(car.course), cc = Math.cos(car.course);
     const world = (lx, lz) => [car.x + lx * ct + lz * st, car.z - lx * st + lz * ct];
-    const sp = Math.abs(car.v), drift = car.drifting && Math.abs(car.slip) > 0.1, R = Math.random;
-    this.acc.s += (drift ? 70 : 0) * dt; this.acc.w += ((drift ? 130 : 0) + (sp > 22 ? (sp - 22) * 1.2 : 0)) * dt; this.acc.t += (car.turbo ? 110 : 0) * dt;
-    const back = [-(-sc), -(-cc)];                 // opuesto al rumbo de la trayectoria
-    while (this.acc.s >= 1) { // chispas desde las ruedas traseras, saltando hacia atrás/afuera
-      this.acc.s--; const side = R() < 0.5 ? -1 : 1, [x, z] = world(side * 1.0, 1.6), k = 0.25 + R() * 0.3;
-      this.sparks.emit(x, 0.12, z, back[0] * sp * k + (R() - 0.5) * 3 + ct * side * 2, 1.5 + R() * 3.5, back[1] * sp * k + (R() - 0.5) * 3 - st * side * 2, 0.35 + R() * 0.3, 0.1, 0.03, 1.8, 0.95 + R() * 0.4, 0.3, 1, 12);
+    const sp = Math.abs(car.v), drift = car.drifting && Math.abs(car.slip) > 0.1, R = Math.random, rz = car.rearZ, tr = car.track;
+    this.acc.w += (sp > 6 ? Math.min(160, (sp - 6) * 3.2) : 0) * dt; this.acc.d += (drift ? 110 : 0) * dt; this.acc.t += (car.turbo ? 35 : 0) * dt;
+    const back = [sc, cc];                         // opuesto al rumbo de la trayectoria
+    while (this.acc.w >= 1) { // spray de lluvia: nube azulada baja detrás de las ruedas traseras
+      this.acc.w--; const side = R() < 0.5 ? -1 : 1, [x, z] = world(side * tr, rz + 0.3), k = 0.12 + R() * 0.16;
+      this.spray.emit(x, 0.12, z, back[0] * sp * k + (R() - 0.5) * 1.6 + ct * side * 1.2, 0.8 + R() * 1.6 + sp * 0.03, back[1] * sp * k + (R() - 0.5) * 1.6 - st * side * 1.2, 0.45 + R() * 0.45, 0.25, 1.1, 0.6, 0.7, 0.82, 0.16, 3);
     }
-    while (this.acc.w >= 1) { // spray de agua: nube azulada baja detrás de las cuatro ruedas
-      this.acc.w--; const side = R() < 0.5 ? -1 : 1, [x, z] = world(side * 1.05, R() < 0.6 ? 1.6 : -1.5), k = 0.15 + R() * 0.2;
-      this.spray.emit(x, 0.15, z, back[0] * sp * k + (R() - 0.5) * 2 + ct * side * 2.5, 1 + R() * 2.2, back[1] * sp * k + (R() - 0.5) * 2 - st * side * 2.5, 0.5 + R() * 0.5, 0.3, 1.5, 0.55, 0.66, 0.8, 0.22, 3);
+    while (this.acc.d >= 1) { // humo de goma al derrapar (blanco-grisáceo, más denso)
+      this.acc.d--; const side = R() < 0.5 ? -1 : 1, [x, z] = world(side * tr, rz), k = 0.05 + R() * 0.1;
+      this.spray.emit(x, 0.1, z, back[0] * sp * k + (R() - 0.5), 0.5 + R() * 1.2, back[1] * sp * k + (R() - 0.5), 0.8 + R() * 0.7, 0.35, 1.9, 0.82, 0.82, 0.85, 0.34, -0.4);
     }
-    while (this.acc.t >= 1) { // estela del nitro desde las turbinas
-      this.acc.t--; const side = R() < 0.5 ? -1 : 1, [x, z] = world(side * 0.55, 2.3);
-      this.trail.emit(x, 0.62, z, -Math.sin(car.theta) * -3 + (R() - 0.5) * 0.4, (R() - 0.5) * 0.3, -Math.cos(car.theta) * -3 + (R() - 0.5) * 0.4, 0.3 + R() * 0.1, 0.3, 0.1, 1.2, 0.62, 0.22, 0.7, 0);
+    while (this.acc.t >= 1) { // llama baja de escape con nitro
+      this.acc.t--; const side = R() < 0.5 ? -1 : 1, [x, z] = world(side * 0.34, rz + 1.0);
+      this.trail.emit(x, 0.33, z, -sc * -4 + (R() - 0.5) * 0.4, (R() - 0.5) * 0.4, -cc * -4 + (R() - 0.5) * 0.4, 0.12 + R() * 0.08, 0.25, 0.08, 1.4, 0.55, 0.15, 0.7, 0);
+    }
+    if (car.pop > 0) { // backfire: destello naranja + chispas desde los caños
+      car.pop = 0;
+      for (const side of [-1, 1]) {
+        const [x, z] = world(side * 0.34, rz + 1.1);
+        this.trail.emit(x, 0.33, z, back[0] * 2, 0.3, back[1] * 2, 0.14, 0.7, 0.2, 1.6, 0.7, 0.2, 0.9, 0);
+        for (let i = 0; i < 6; i++) this.sparks.emit(x, 0.33, z, back[0] * (3 + R() * 5) + (R() - 0.5) * 2, 0.5 + R() * 2, back[1] * (3 + R() * 5) + (R() - 0.5) * 2, 0.2 + R() * 0.2, 0.07, 0.02, 1.8, 0.9, 0.35, 1, 10);
+      }
     }
     this.sparks.update(dt); this.spray.update(dt); this.trail.update(dt);
   }
