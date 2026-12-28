@@ -44,13 +44,15 @@ export class Traffic {
     let k = 0;
     for (const ty of this.types) for (let i = 0; i < ty.def.n; i++) {
       const c = { ty, slot: i, k: k++, x: 0, z: 0, th: 0, v: 0, vmax: 0, edge: null, next: null, lane: 0, stuck: 0, free: 0 };
-      ty.cars.push(c); this.cars.push(c); this.spawn(c, k);
+      ty.cars.push(c); this.cars.push(c); this.place(c, 0, 0, 20, 300);
     }
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1);
   }
   pick(e) { return e.next[(Math.random() * e.next.length) | 0]; }
-  spawn(c, k) {
-    const e = this.edges[(k * 5 + 3) % this.edges.length];
+  // Coloca un auto en una arista aleatoria entre dmin y dmax metros de (cx, cz): mantiene el tráfico cerca del jugador
+  place(c, cx, cz, dmin, dmax) {
+    const ok = this.edges.filter(e => { const d = Math.hypot(e.mx - cx, e.mz - cz); return d > dmin && d < dmax; });
+    const pool = ok.length ? ok : this.edges, e = pool[(Math.random() * pool.length) | 0];
     c.edge = e; c.next = this.pick(e); c.lane = (Math.random() * 2) | 0;
     const s = e.len * (0.1 + 0.8 * Math.random()), off = e.lanes[c.lane % e.lanes.length];
     c.x = e.ax + e.dx * s + e.rx * off; c.z = e.az + e.dz * s + e.rz * off;
@@ -62,6 +64,7 @@ export class Traffic {
     let hit = false;
     const LOOK = 9, cars = this.cars, total = this.total;
     for (const c of cars) {
+      if ((c.x - player.x) ** 2 + (c.z - player.z) ** 2 > 360 * 360) { this.place(c, player.x, player.z, 150, 300); continue; }   // tráfico lejano: reaparece cerca
       let e = c.edge, s = (c.x - e.ax) * e.dx + (c.z - e.az) * e.dz;
       if (s > e.len) { // llegó al nodo: pasa a la arista siguiente
         c.edge = e = c.next; c.next = this.pick(e); c.lane = (Math.random() * 2) | 0;

@@ -464,4 +464,87 @@ def parada_metrobus():
     box(m, 'black_matte', (0, 4.95, 2.55), (1.8, 0.08, 0.5)); add_text(m, 'emit_red', 'METROBUS', (0, 5.0, 2.55), 0.22, RXF, 0.01)
     finalize(m, ((6, -8, 4), (0, 0, 1.3)))
 
-for f in (hovercar, sedan, van, street_lamp, sign_bracket, building_a, building_b, building_c, obelisco, hover_taxi, colectivo, boca_subte, parada_metrobus): f()
+
+def building_d():   # piso clásico (art déco porteño): pilastras, ventanas con dintel y frontón, balcones de hierro
+    m = Model('building_d'); facade_mats(m)
+    box(m, 'concrete', (0, 0.05, 1.7), (W, 0.1, 3.4))
+    for x in (-W / 2 + 0.25, -W / 6, W / 6, W / 2 - 0.25):
+        box(m, 'trim', (x, -0.22, 1.7), (0.42, 0.44, 3.4)); box(m, 'trim', (x, -0.28, 3.25), (0.6, 0.56, 0.2)); box(m, 'trim', (x, -0.28, 0.1), (0.6, 0.56, 0.2))
+    for i in range(BAYS):
+        x = bay_x(i); bw = 1.7
+        box(m, 'dark_glass', (x, 0.0, 1.35), (bw, 0.04, 1.9))
+        for dx in (-bw / 2, bw / 2): box(m, 'trim', (x + dx, -0.12, 1.35), (0.14, 0.2, 2.0))
+        box(m, 'trim', (x, -0.14, 2.38), (bw + 0.5, 0.26, 0.2)); box(m, 'trim', (x, -0.2, 2.55), (bw + 0.1, 0.18, 0.14))
+        box(m, 'trim', (x, -0.12, 0.28), (bw + 0.3, 0.3, 0.12)); box(m, 'trim', (x, -0.08, 1.35), (0.05, 0.08, 1.9))
+        box(m, 'metal_rust', (x, -0.5, 0.42), (bw + 0.5, 0.7, 0.05))
+        for k in range(7): box(m, 'metal_rust', (x - 0.8 + k * 0.27, -0.84, 0.82), (0.03, 0.03, 0.75))
+        box(m, 'metal_rust', (x, -0.84, 1.2), (bw + 0.5, 0.04, 0.05)); box(m, 'metal_rust', (x - bw / 2 - 0.25, -0.5, 0.82), (0.04, 0.7, 0.75)); box(m, 'metal_rust', (x + bw / 2 + 0.25, -0.5, 0.82), (0.04, 0.7, 0.75))
+    box(m, 'trim', (0, -0.3, 3.32), (W + 0.2, 0.62, 0.16))
+    finalize(m, ((6, -14, 4), (0, 0, 1.7)), ground=False)
+
+def tower_glass():  # piso de torre moderna: muro cortina con perfilería, antepecho y tira LED en el canto de losa
+    m = Model('tower_glass'); facade_mats(m); mats_common(m); m.mat('emit_cyan', 0x30e6ff, 0, 0.4, 0x30e6ff, 2.4, False)
+    box(m, 'dark_glass', (0, 0.05, 1.7), (W, 0.06, 3.4))
+    for k in range(7): box(m, 'metal_dark', (-W / 2 + k * W / 6, -0.1, 1.7), (0.1, 0.22, 3.4))
+    box(m, 'metal_dark', (0, -0.1, 2.85), (W, 0.2, 0.08)); box(m, 'trim', (0, -0.08, 3.1), (W, 0.18, 0.6))
+    box(m, 'trim', (0, -0.12, 0.12), (W, 0.24, 0.24)); box(m, 'emit_cyan', (0, -0.2, 3.36), (W, 0.03, 0.04))
+    for k in (-1, 1): box(m, 'metal_rust', (k * 4.5, -0.15, 0.3), (0.5, 0.2, 0.5))
+    finalize(m, ((6, -14, 4), (0, 0, 1.7)), ground=False)
+
+def tower_top():    # remate de torre: retiro escalonado, sala de máquinas y antena con baliza roja
+    m = Model('tower_top'); facade_mats(m); mats_common(m); m.mat('emit_red', 0xff2a3a, 0, 0.4, 0xff2a3a, 4.0, False)
+    box(m, 'trim', (0, -0.15, 0.2), (W + 0.4, 0.5, 0.4)); box(m, 'concrete', (0, 0.0, 0.55), (W, 0.1, 0.5))
+    box(m, 'concrete', (0, 2.5, 1.4), (W * 0.62, 3.6, 2.2)); box(m, 'metal_dark', (0, 2.5, 2.6), (W * 0.55, 3.2, 0.2))
+    for k in (-1, 1): box(m, 'metal_dark', (k * 3.2, 4.2, 2.3), (1.4, 1.0, 1.2))
+    cyl(m, 'metal_dark', (2.0, 2.5, 8.0), 0.07, 0.05, 11.0, 'Z', 8); cyl(m, 'emit_red', (2.0, 2.5, 13.55), 0.16, 0.16, 0.2, 'Z', 8)
+    for z in (4.0, 7.0, 10.0): box(m, 'metal_dark', (2.0, 2.5, z), (0.8, 0.05, 0.05)); box(m, 'metal_dark', (2.0, 2.5, z), (0.05, 0.8, 0.05))
+    finalize(m, ((8, -14, 6), (0, 2, 4)), ground=False)
+
+def tree():
+    m = Model('tree'); mats_common(m)
+    m.mat('bark', 0x2a2018, 0.0, 0.9); m.mat('leaf', 0x183a2c, 0.0, 0.8, bevel=False); m.mat('concrete', 0x77797e, 0.0, 0.9, bevel=False); m.mat('emit_fairy', 0xffd890, 0, 0.4, 0xffd890, 3.0, False)
+    box(m, 'concrete', (0, 0, 0.05), (1.3, 1.3, 0.1)); cyl(m, 'bark', (0, 0, 1.4), 0.15, 0.1, 2.6, 'Z', 8)
+    for z, r1, r2, h in ((3.0, 1.6, 0.9, 1.5), (3.9, 1.3, 0.6, 1.4), (4.7, 0.9, 0.2, 1.3)): cyl(m, 'leaf', (0, 0, z), r1, r2, h, 'Z', 9)
+    for k in range(7): a = k * 0.9; box(m, 'emit_fairy', (math.cos(a) * 1.0, math.sin(a) * 1.0, 2.7 + (k % 3) * 0.7), (0.07, 0.07, 0.07))
+    finalize(m, ((6, -6, 4), (0, 0, 2.5)))
+
+def traffic_light():  # semáforo con pescante (brazo hacia +X) y cabezal peatonal
+    m = Model('traffic_light'); mats_common(m)
+    m.mat('emit_red', 0xff2a3a, 0, 0.4, 0xff2a3a, 4.0, False); m.mat('emit_amber', 0xffa51f, 0, 0.4, 0xffa51f, 1.2, False); m.mat('emit_green', 0x30ff7a, 0, 0.4, 0x30ff7a, 1.2, False)
+    cyl(m, 'metal_dark', (0, 0, 2.8), 0.1, 0.08, 5.6, 'Z', 10); box(m, 'metal_dark', (0, 0, 0.1), (0.4, 0.4, 0.2))
+    box(m, 'metal_dark', (2.6, 0, 5.5), (5.2, 0.1, 0.1)); box(m, 'metal_dark', (1.0, 0, 5.15), (2.0, 0.07, 0.07), Matrix.Rotation(-0.55, 4, 'Y'))
+    for x in (4.2, 2.4):
+        box(m, 'black_matte', (x, 0, 5.0), (0.36, 0.34, 1.0)); box(m, 'black_matte', (x, 0.0, 5.55), (0.5, 0.4, 0.05))
+        for z, mt in ((5.3, 'emit_red'), (5.0, 'emit_amber'), (4.7, 'emit_green')): cyl(m, mt, (x, -0.19, z), 0.1, 0.1, 0.04, 'Y', 12)
+    box(m, 'black_matte', (0.0, -0.14, 2.4), (0.3, 0.2, 0.5)); cyl(m, 'emit_red', (0, -0.25, 2.5), 0.07, 0.07, 0.03, 'Y', 10); cyl(m, 'emit_green', (0, -0.25, 2.3), 0.07, 0.07, 0.03, 'Y', 10)
+    finalize(m, ((6, -6, 5), (2, 0, 3)))
+
+def kiosco():
+    m = Model('kiosco'); mats_common(m)
+    m.mat('kiosk_body', 0x1f3350, 0.2, 0.5); m.mat('awning', 0x8a1224, 0.0, 0.7, bevel=False); m.mat('emit_sign', 0x7dff6a, 0, 0.4, 0x7dff6a, 3.0, False); m.mat('emit_warm', 0xffc880, 0, 0.4, 0xffc880, 2.5, False)
+    box(m, 'kiosk_body', (0, 0, 1.0), (2.4, 1.8, 2.0)); box(m, 'black_matte', (0, 0, 2.05), (2.6, 2.0, 0.1))
+    box(m, 'glass', (0, -0.91, 1.25), (1.8, 0.04, 0.9)); box(m, 'metal_dark', (0, -1.0, 0.85), (2.0, 0.35, 0.06)); box(m, 'emit_warm', (0, -0.9, 1.72), (1.8, 0.03, 0.04))
+    for k in range(6): box(m, 'awning' if k % 2 == 0 else 'black_matte', (-1.0 + k * 0.4 + 0.2, -1.2, 1.88), (0.4, 0.8, 0.05), Matrix.Rotation(0.35, 4, 'X'))
+    box(m, 'black_matte', (0, -0.98, 2.3), (2.2, 0.1, 0.5)); add_text(m, 'emit_sign', 'KIOSCO 24 HS', (0, -1.05, 2.3), 0.2, RX90, 0.012)
+    for x in (-0.9, 0.9): box(m, 'metal_dark', (x, -1.0, 0.45), (0.1, 0.1, 0.9))
+    finalize(m, ((4, -6, 3), (0, 0, 1.2)))
+
+def banco():
+    m = Model('banco'); mats_common(m); m.mat('wood', 0x4a3322, 0.0, 0.7)
+    for k in range(4): box(m, 'wood', (0, -0.05 + k * 0.12 - 0.2, 0.45), (1.8, 0.1, 0.05))
+    for k in range(3): box(m, 'wood', (0, 0.28 + k * 0.01, 0.62 + k * 0.14), (1.8, 0.05, 0.1), Matrix.Rotation(-0.15, 4, 'X'))
+    for x in (-0.8, 0.8): box(m, 'metal_dark', (x, 0, 0.22), (0.08, 0.55, 0.44)); box(m, 'metal_dark', (x, 0.28, 0.65), (0.06, 0.06, 0.5))
+    finalize(m, ((3, -3, 2), (0, 0, 0.4)))
+
+def vereda_modulo():  # tramo de vereda 12.5 × 4 m: baldosas con juntas, cordón, rejilla de desagüe y guarda táctil
+    m = Model('vereda_modulo'); m.mat('concrete', 0x6c6e73, 0.0, 0.92, bevel=False); m.mat('trim', 0x4a4c52, 0.0, 0.85, bevel=False)
+    m.mat('metal_dark', 0x30333b, 1.0, 0.35, bevel=False); m.mat('paver_y', 0xb59a2a, 0.0, 0.8, bevel=False)
+    box(m, 'concrete', (0, -2.0, 0.135), (W, 4.0, 0.07))
+    for k in range(1, 5): box(m, 'trim', (-W / 2 + k * W / 5, -2.0, 0.172), (0.025, 4.0, 0.006))
+    for y in (-1.0, -2.0, -3.0): box(m, 'trim', (0, y, 0.172), (W, 0.025, 0.006))
+    box(m, 'trim', (0, -3.92, 0.14), (W, 0.16, 0.12)); box(m, 'paver_y', (0, -3.35, 0.176), (W, 0.45, 0.01))
+    box(m, 'metal_dark', (3.6, -3.7, 0.175), (1.1, 0.3, 0.012))
+    for k in range(5): box(m, 'trim', (3.2 + k * 0.2, -3.7, 0.18), (0.04, 0.26, 0.012))
+    finalize(m, ((6, -10, 4), (0, -2, 0)), ground=False)
+
+for f in (hovercar, sedan, van, street_lamp, sign_bracket, building_a, building_b, building_c, obelisco, hover_taxi, colectivo, boca_subte, parada_metrobus, building_d, tower_glass, tower_top, tree, traffic_light, kiosco, banco, vereda_modulo): f()

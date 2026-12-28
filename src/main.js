@@ -22,6 +22,7 @@ const models = await loadModels();
 const car = new Car(scene), world = new World(scene, reflection, models), traffic = new Traffic(scene, models);
 try { car.useModel(models.hovercar); } catch (e) { console.warn('[models] error integrando GLB', e); }
 car.setPose(14, 24, 0);   // arranca en la 9 de Julio, mirando al Obelisco
+world.stream(14, 24, 999);
 const lights = new NightLights(scene), atmosphere = new Atmosphere(scene);
 const post = createPost(renderer, scene, camera);
 const hud = new Hud();
@@ -63,6 +64,7 @@ function frame() {
   if (traffic.update(dt, car)) shake = 0.3;
   if (car.bumped > 0.6) shake = Math.max(shake, 0.15);
   const speed = Math.abs(car.v) * 3.6;
+  world.stream(car.x, car.z);
   world.update(now0 || performance.now() / 1000);
   lights.update(world, car.x, car.z);
   const yaw = updateCamera(car, Math.abs(car.v) / 42, dt, collide);
@@ -81,7 +83,7 @@ function frame() {
   const now = performance.now(), perf = now - lastLog > 3000;
   reflection.uniforms.uTime.value = now / 1000;
   if (perf) renderer.info.reset();
-  world.cull(camera.position, 85); reflection.render(scene, camera, [world.flat]); world.cull(camera.position, 210); // reflejo planar (0.5x) antes del render principal
+  world.cull(camera.position, 85); reflection.render(scene, camera, [world.flat]); world.cull(camera.position, 170); // reflejo planar (0.5x) antes del render principal
   if (perf) stats.reflCalls = renderer.info.render.calls;
   if (perf) { // medición: draw calls de la escena sola y totales con post-procesado
     renderer.info.reset(); renderer.render(scene, camera);
