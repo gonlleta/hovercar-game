@@ -1033,7 +1033,7 @@ def cockpit():
     box(m, 'black_matte', (0, -0.25, 0.795), (0.15, 0.28, 0.03)); box(m, 'emit_red', (0, -0.1, 0.81), (0.02, 0.012, 0.004))
     box(m, 'aluminum', (0, 0.58, 0.7), (0.22, 0.01, 0.01))
     # ---- columna de dirección + carcasa ----
-    C = Vector((-0.36, 0.46, 0.8)); axis = Vector((0, -math.cos(math.radians(25)), math.sin(math.radians(25))))
+    C = Vector((-0.36, 0.25, 1.0)); axis = Vector((0, -math.cos(math.radians(25)), math.sin(math.radians(25))))
     bar(m, 'plastic', C - axis * 0.02, C + (-axis) * 0.18, 0.1, 0.1); box(m, 'black_matte', C + (-axis) * 0.14 + Vector((0, 0, -0.04)), (0.14, 0.16, 0.1))
     # ---- limpiaparabrisas ----
     for nm, bx in (('wiper_l', -0.62), ('wiper_r', 0.0)):
@@ -1064,11 +1064,26 @@ def cockpit():
     box(m, W('aluminum', 'steering_wheel'), (-0.16, -0.02, -0.032), (0.012, 0.09, 0.012)); box(m, W('aluminum', 'steering_wheel'), (0.16, -0.02, -0.032), (0.012, 0.09, 0.012))
     box(m, W('emit_btn_w', 'steering_wheel'), (0, 0, 0.044), (0.03, 0.03, 0.003))
 
+    # ---- manos del conductor agarrando el volante (9 y 3): giran con el volante; antebrazos con manga oscura ----
+    m.mat('skin', 0xb48463, 0.0, 0.55, bevel=False); m.mat('sleeve', 0x14161a, 0.0, 0.85)
+    for sx in (-1, 1):
+        xr = sx * R
+        box(m, W('skin', 'steering_wheel'), (xr + sx * 0.002, -0.004, 0.034), (0.058, 0.088, 0.03))              # palma sobre el aro
+        for i in range(4):                                                                                         # dedos que rodean el aro
+            yy = -0.036 + i * 0.024
+            box(m, W('skin', 'steering_wheel'), (xr + sx * 0.03, yy, 0.012), (0.02, 0.02, 0.07))
+            box(m, W('skin', 'steering_wheel'), (xr + sx * 0.012, yy, -0.026), (0.05, 0.02, 0.018))
+        box(m, W('skin', 'steering_wheel'), (xr - sx * 0.026, 0.014, 0.036), (0.02, 0.075, 0.022), Matrix.Rotation(sx * 0.2, 4, 'Z'))   # pulgar
+        bar(m, W('skin', 'steering_wheel'), Vector((xr + sx * 0.006, -0.05, 0.05)), Vector((xr + sx * 0.03, -0.1, 0.12)), 0.05, 0.05)   # muñeca
+        bar(m, W('sleeve', 'steering_wheel'), Vector((xr + sx * 0.03, -0.1, 0.11)), Vector((xr + sx * 0.12, -0.3, 0.46)), 0.085, 0.085)   # antebrazo
+
     def post(objs, wobjs):
         tilt = math.radians(65)
         for ob in wobjs:
             if ob.name == 'steering_wheel':
-                c = Vector(ob.location); ob.rotation_euler = (tilt, 0, 0); ob.location = C + Matrix.Rotation(tilt, 3, 'X') @ c
+                c = Vector(ob.location)
+                for v in ob.data.vertices: v.co += c   # devuelve el pivote al eje de la columna (las manos/antebrazos desplazaban el centro del bbox)
+                ob.rotation_euler = (tilt, 0, 0); ob.location = C
         for ob in objs:   # hood_view: Shape Key damage_front (capó doblado, pliegues, hundimiento)
             if ob['key'] != 'paint_hood': continue
             ob.shape_key_add(name='Basis'); sk = ob.shape_key_add(name='damage_front'); sk.value = 0.0

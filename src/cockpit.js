@@ -3,7 +3,7 @@
 // capó con abolladuras (shape key damage_front) y parabrisas astillado según el daño frontal.
 import * as THREE from 'three';
 
-const EYE = new THREE.Vector3(-0.36, 1.24, 0.0);          // ojos del conductor (marco del auto, sobre el piso)
+const EYE = new THREE.Vector3(-0.36, 1.24, 0.2);          // ojos del conductor (marco del auto, sobre el piso)
 const WIPER = { l: { x: -0.62 }, r: { x: 0.0 } }, WN = new THREE.Vector3(0, 0.81, -0.58);   // pivotes (sobre el parabrisas) y su normal
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
