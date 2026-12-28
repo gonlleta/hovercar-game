@@ -16,21 +16,33 @@ import { MapUI } from './mapui.js';
 import { GameAudio } from './audio.js';
 import { Effects } from './effects.js';
 import { Objectives, MISSIONS } from './objectives.js';
+import { Signals } from './signals.js';
+import { Drones } from './drones.js';
+import { Storm } from './storm.js';
+import { UI } from './ui.js';
+import { loadLook, saveLook, applyLook } from './garage.js';
 
-const { renderer, scene, camera, updateCamera, cycleCamera, resize } = createScene();
+const { renderer, scene, camera, updateCamera, cycleCamera, resize, hemi, sun, sky } = createScene();
 renderer.info.autoReset = false;
 const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
 // Modelos GLB de Blender: si alguno falla, el mundo/tráfico usan un fallback simple y el auto su modelo procedural
 const models = await loadModels();
 const car = new Car(scene), world = new World(scene, reflection, models), traffic = new Traffic(scene, models);
-try { car.useModel(models.hovercar); } catch (e) { console.warn('[models] error integrando GLB', e); }
+const look = loadLook();
+try { applyLook(car, models, look); } catch (e) { console.warn('[models] error integrando GLB', e); }
 try { car.useFlame(models.nitro_flame); } catch (e) { console.warn('[models] error en llama de nitro', e); }
 car.setPose(14, 24, 0);   // arranca en la 9 de Julio, mirando al Obelisco
+car.mesh.visible = false; // el juego arranca en el menú principal
 world.stream(14, 24, 999);
 const fx = new Effects(scene);
 const lights = new NightLights(scene), atmosphere = new Atmosphere(scene);
 const post = createPost(renderer, scene, camera);
 const audio = new GameAudio(), hud = new Hud();
+// vida urbana: semáforos, bocinas del tráfico, drones y tormenta
+const signals = new Signals(scene), drones = new Drones(scene, traffic.edges), storm = new Storm({ scene, hemi, sun, sky, audio });
+traffic.signals = signals;
+traffic.onHonk = c => { if (audio.ready && Math.hypot(c.x - car.x, c.z - car.z) < 50) audio.horn(c.ty.def.model === 'colectivo_futurista'); };
+const GHOST = { x: 0, z: 200, v: 0, bump() {} };   // 'jugador' invisible para el tráfico mientras el menú está activo
 audio.onStation = n => hud.toast(n);
 const obj = new Objectives(scene, {
   toast: (t, i) => hud.toast(t, i),
@@ -43,7 +55,13 @@ const mapui = new MapUI({
   onDestination: p => { world.setBeacon(p.bx, p.bz); dest = { ...p }; mapui.toggle(false); input.locked = false; },
 });
 const setMap = open => { input.locked = mapui.toggle(open); };
-const input = new Input({ onRadio: () => audio.nextStation(), onCamera: () => hud.toast(cycleCamera(), '◉'), onMap: () => setMap(), onEsc: () => { if (mapui.open) setMap(false); else if (obj.busy) obj.closeResult(); else obj.abandon(); }, onEnter: () => obj.busy && obj.restart() });
+const input = new Input({ onRadio: () => audio.nextStation(), onCamera: () => state === 'play' && hud.toast(cycleCamera(), '◉'), onMap: () => state === 'play' && setMap(),
+  onEsc: () => {
+    if (state === 'play') { if (mapui.open) setMap(false); else if (obj.busy) obj.closeResult(); else pause(); }
+    else if (state === 'pause') resume(); else if (state === 'garage' || state === 'controls') toMenu();
+  },
+  onEnter: () => state === 'play' && obj.busy && obj.restart() });
+let state = 'menu';
 let dest = null;
 
 // Calidad Alta / Media: ajusta pixel ratio, resolución del reflejo y bloom (se recuerda en localStorage; ?q=media la fuerza)
@@ -61,32 +79,63 @@ function applyQuality() {
   qBtn.textContent = q.label; localStorage.setItem('quality', quality);
   resize(); post.resize(); reflection.setSize();
 }
-qBtn.addEventListener('click', () => { quality = quality === 'Alta' ? 'Media' : 'Alta'; applyQuality(); qBtn.blur(); });
+function toggleQuality() { quality = quality === 'Alta' ? 'Media' : 'Alta'; applyQuality(); return QUALITY[quality].label; }
+qBtn.addEventListener('click', () => { toggleQuality(); qBtn.blur(); });
 applyQuality();
 addEventListener('resize', () => { resize(); post.resize(); reflection.setSize(); });
 
-let now0 = 0, shake = 0, frames = 0, lastLog = performance.now();
+// ---- estados: menu (cámara orbitando el Obelisco) · garage · controls · play · pause ----
+const ui = new UI({
+  audio, look, quality, onQuality: toggleQuality, onLook: l => { saveLook(l); applyLook(car, models, l); },
+  onPlay: () => play(), onResume: () => resume(), onAbandon: () => { obj.abandon(); resume(); },
+  onMenu: name => (name === 'garage' ? openGarage() : name === 'controls' ? openControls() : toMenu()),
+});
+const setState = (st, screen) => { state = st; document.body.className = st === 'menu' || st === 'controls' ? 'st-menu' : st === 'garage' ? 'st-garage' : ''; ui.show(screen, { mission: !!obj.active, quality: QUALITY[quality].label }); audio.paused = st !== 'play'; };
+function toMenu() { obj.abandon(); obj.closeResult(); mapui.toggle(false); input.locked = true; car.mesh.visible = false; setState('menu', 'menu'); }
+function openControls() { setState('controls', 'controls'); }
+function openGarage() { car.setPose(14, 24, 0.5); car.turboK = 0; car.mesh.visible = true; input.locked = true; setState('garage', 'garage'); }
+function play() { car.setPose(14, 24, 0); car.nitro = 1; car.mesh.visible = true; input.locked = false; input.keys.clear(); world.stream(14, 24, 999); setState('play', null); hud.toast('[M] Mapa · [Esc] Pausa', '◉'); }
+function pause() { input.locked = true; input.keys.clear(); setState('pause', 'pause'); }
+function resume() { input.locked = false; setState('play', null); }
+let camT = 0;
+function cinematic(dt) {   // menú: órbita lenta alrededor del Obelisco · garaje: órbita alrededor del auto
+  camT += dt; let tx, tz, fov;
+  if (state === 'garage') { const a = camT * 0.35; camera.position.set(car.x + Math.cos(a) * 8.5, 2.6, car.z + Math.sin(a) * 8.5); camera.lookAt(car.x, 0.9, car.z); tx = car.x; tz = car.z; fov = 45; }
+  else { const a = camT * 0.06; camera.position.set(Math.cos(a) * 62, 40 + Math.sin(camT * 0.2) * 4, Math.sin(a) * 62); camera.lookAt(0, 38, 0); tx = 0; tz = 0; fov = 55; }
+  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  sky.position.copy(camera.position);
+  return Math.atan2(camera.position.x - tx, camera.position.z - tz);
+}
+
+let now0 = 0, shake = 0, lastYaw = 0, frames = 0, lastLog = performance.now();
 const dbg = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { style: 'position:fixed;top:8px;left:8px;margin:0;color:#8f8;font:12px monospace' }) : null;
 if (dbg) document.body.appendChild(dbg);
 if (dbg) addEventListener('keydown', e => { // atajos de prueba (?debug): K = saltar al próximo checkpoint, N = simular casi choque
   if (e.key === 'k' && obj.active) { const a = obj.active, p = a.m.cps[a.i]; car.setPose(p.x, p.z, car.theta); }
   if (e.key === 'n') obj.nearMiss(car, 200);
+  if (e.key === 'l') storm.strike();
 });
 const stats = { reflCalls: 0, fps: 0, sceneCalls: 0, totalCalls: 0, triangles: 0 };
 const timer = new THREE.Timer();
 function frame() {
   timer.update(); const dt = Math.min(timer.getDelta(), 0.05);
-  car.update(dt, input, collide);
-  const crash = traffic.update(dt, car); if (crash) shake = 0.3;
-  obj.update(dt, car, traffic, crash);
-  if (car.bumped > 0.6) shake = Math.max(shake, 0.15);
-  const speed = Math.abs(car.v) * 3.6;
-  world.stream(car.x, car.z);
-  audio.update(dt, car, traffic, input);
+  const sim = state === 'play';
+  if (sim) {
+    car.update(dt, input, collide);
+    const crash = traffic.update(dt, car); if (crash) shake = 0.3;
+    obj.update(dt, car, traffic, crash);
+    if (car.bumped > 0.6) shake = Math.max(shake, 0.15);
+    signals.update(dt); drones.update(dt, car);
+  } else if (state === 'menu' || state === 'controls') { traffic.update(dt, GHOST); signals.update(dt); drones.update(dt, GHOST); }
+  storm.update(state === 'pause' ? 0 : dt);
+  const speed = Math.abs(car.v) * 3.6, fx0 = state === 'menu' || state === 'controls' ? GHOST : car;
+  world.stream(fx0 === GHOST ? 0 : car.x, fx0 === GHOST ? 0 : car.z);
+  if (sim) audio.update(dt, car, traffic, input);
   world.update(now0 || performance.now() / 1000);
-  lights.update(world, car.x, car.z);
-  const yaw = updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide);
-  fx.setScale(renderer, camera); fx.update(dt, car);
+  lights.update(world, fx0 === GHOST ? 0 : car.x, fx0 === GHOST ? 0 : car.z);
+  const yaw = sim ? updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide) : state === 'pause' ? lastYaw : cinematic(dt);
+  lastYaw = yaw;
+  fx.setScale(renderer, camera); if (sim) fx.update(dt, car);
   hud.setNitro(car.nitro, car.turbo, car.nitroLock);
   atmosphere.update(performance.now() / 1000, camera, speed, yaw);
   shake = Math.max(0, shake - dt);
@@ -112,11 +161,12 @@ function frame() {
     renderer.info.reset(); post.composer.render();
     stats.totalCalls = renderer.info.render.calls;
     console.info(`[perf] fps=${stats.fps} reflectionDrawCalls=${stats.reflCalls} sceneDrawCalls=${stats.sceneCalls} totalDrawCalls(con post)=${stats.totalCalls} triangles=${stats.triangles}`);
-    if (dbg) dbg.textContent = `fps ${stats.fps}\nexposición ${renderer.toneMappingExposure} · calidad ${quality}\nbloom s/r/t ${post.bloom.strength}/${post.bloom.radius}/${post.bloom.threshold}\nreflection draw calls ${stats.reflCalls} (target ${reflection.target.width}x${reflection.target.height}, dpr ${renderer.getPixelRatio()})\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}\nprogramas ${renderer.info.programs.length} texturas ${renderer.info.memory.textures}\nwarnings/errores: ${logs.length}${logs.slice(0, 6).map(l => '\n' + l).join('')}`;
+    if (dbg) dbg.textContent = `fps ${stats.fps}\nexposición ${renderer.toneMappingExposure} · calidad ${quality}\nbloom s/r/t ${post.bloom.strength}/${post.bloom.radius}/${post.bloom.threshold}\nreflection draw calls ${stats.reflCalls} (target ${reflection.target.width}x${reflection.target.height}, dpr ${renderer.getPixelRatio()})\nscene draw calls ${stats.sceneCalls}\ntotal draw calls (con post) ${stats.totalCalls}\ntriangles ${stats.triangles}\nprogramas ${renderer.info.programs.length} texturas ${renderer.info.memory.textures}\nestado ${state} · semáforo(0,0) z=${signals.stateOf(signals.get(0, 0), 'z')} x=${signals.stateOf(signals.get(0, 0), 'x')} · rayo ${storm.e.toFixed(2)} · look ${look.vehicle}/${look.body || '-'}/${look.neon || '-'}\nwarnings/errores: ${logs.length}${logs.slice(0, 6).map(l => '\n' + l).join('')}`;
     frames = 0; lastLog = now;
   } else post.composer.render();
   requestAnimationFrame(frame);
 }
 frame();
-window.__game = { audio, get speed() { return Math.abs(car.v) * 3.6; }, car, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
+window.__game = { get state() { return state; }, audio, get speed() { return Math.abs(car.v) * 3.6; }, car, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
+toMenu();
 document.getElementById('loading')?.remove();

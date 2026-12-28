@@ -12,7 +12,7 @@ export function createScene() {
   scene.background = new THREE.Color(FOG_COLOR);
   scene.fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY); // niebla densa azul-grisácea: funde los edificios lejanos
   const sky = createSky(); scene.add(sky);
-  scene.add(new THREE.HemisphereLight(0x6f86a8, 0x0d1016, 0.3));
+  const hemi = new THREE.HemisphereLight(0x6f86a8, 0x0d1016, 0.3); scene.add(hemi);
   // Environment map nocturno (PMREM): gradiente azul oscuro -> ámbar en el horizonte + paneles suaves y neones atenuados,
   // para que metales, pintura y vidrios de los .glb tengan reflejos creíbles
   const env = new THREE.Scene();
@@ -70,5 +70,5 @@ export function createScene() {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   }
-  return { renderer, scene, camera, updateCamera, cycleCamera, resize };
+  return { renderer, scene, camera, updateCamera, cycleCamera, resize, hemi, sun, sky };
 }

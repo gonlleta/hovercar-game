@@ -81,11 +81,11 @@ export class Car {
   useModel(root) {
     if (!root) return;
     const m = root.clone(true);
-    const emit = {};
+    const emit = {}; this.mats = {}; this.orig = {};
     m.traverse(o => {
       if (!o.isMesh) return;
       o.material = o.material.clone();
-      const n = o.material.name;
+      const n = o.material.name; this.mats[n] = o.material; this.orig[n] = { c: o.material.color.clone(), e: o.material.emissive?.clone() };
       if (n.startsWith('emit_')) { o.material.toneMapped = false; emit[n] = o.material; }
       o.frustumCulled = false;
     });
@@ -119,10 +119,11 @@ export class Car {
         o.material = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
         o.material.opacity = 0.9; o.frustumCulled = false;
       });
-      f.position.set(side * 0.52, 0.45, 2.25); f.visible = false; f.userData.ph = Math.random() * 6;
+      f.userData.side = side; f.position.set(side * 0.52, 0.45, 2.25); f.visible = false; f.userData.ph = Math.random() * 6;
       this.mesh.add(f); this.flames.push(f);
     }
   }
+  setNozzle(x, y, z) { for (const f of this.flames || []) f.position.set(f.userData.side * x, y, z); }
   updateFlame() {
     if (!this.flames) return;
     const k = this.turboK, show = k > 0.03;

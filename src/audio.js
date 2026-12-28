@@ -11,6 +11,7 @@ export class GameAudio {
     try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* sin storage */ }
     this._volume = clamp(Number(saved.volume ?? 0.7), 0, 1);
     this.station = Number.isInteger(saved.radio) && saved.radio >= 0 && saved.radio < STATIONS.length ? saved.radio : 0;
+    this._radioVol = clamp(Number(saved.radioVol ?? 0.8), 0, 1); this.paused = false;
     this.ctx = null; this.ready = false; this.onStation = null;   // onStation(nombre): aviso en el HUD
     this.thr = 0; this.turbo = 0; this.prev = new Map(); this.hornT = 0; this.stepN = 0;
     const arm = () => this.init();
@@ -20,8 +21,10 @@ export class GameAudio {
 
   get volume() { return this._volume; }
   set volume(v) { this._volume = clamp(v, 0, 1); this.save(); if (this.master) this.master.gain.setTargetAtTime(this._volume, this.ctx.currentTime, 0.05); }
+  get radioVolume() { return this._radioVol; }
+  set radioVolume(v) { this._radioVol = clamp(v, 0, 1); this.save(); if (this.radioOut) this.radioOut.gain.setTargetAtTime(this._radioVol, this.ctx.currentTime, 0.05); }
   get stationName() { return STATIONS[this.station]; }
-  save() { try { localStorage.setItem(KEY, JSON.stringify({ volume: this._volume, radio: this.station })); } catch { /* sin storage */ } }
+  save() { try { localStorage.setItem(KEY, JSON.stringify({ volume: this._volume, radio: this.station, radioVol: this._radioVol })); } catch { /* sin storage */ } }
 
   init() {
     if (this.ready) return;
@@ -74,7 +77,7 @@ export class GameAudio {
     const rain2 = gain(0.05); loop(this.brown, filt('bandpass', 400, 0.4, rain2)); // retumbar lejano de ciudad
     // --- radio: bus con filtro y delay ---
     this.radio = c.createGain(); this.radio.gain.value = 0.0;
-    const rl = filt('lowpass', 7000, 0.5, this.master); this.radio.connect(rl);
+    this.radioOut = gain(this._radioVol, this.master); const rl = filt('lowpass', 7000, 0.5, this.radioOut); this.radio.connect(rl);
     const dl = c.createDelay(1); dl.delayTime.value = 0.3; const fb = gain(0.28, dl); dl.connect(fb); this.radio.connect(dl); dl.connect(rl);
     this.timer = setInterval(() => this.tick(), 30);
   }
@@ -157,6 +160,7 @@ export class GameAudio {
   // ---- por frame: motor, whoosh y bocinas ----
   update(dt, car, traffic, input) {
     if (!this.ready || this.ctx.state !== 'running') return;
+    if (this.paused) { const tp = this.ctx.currentTime; for (const g of [this.engGain, this.whineG, this.rumbleG, this.screechG]) g.gain.setTargetAtTime(0, tp, 0.05); return; }
     const c = this.ctx, now = c.currentTime, kmh = Math.abs(car.v) * 3.6, f = clamp(kmh / 260, 0, 1);
     this.thr += ((input.throttle ? 1 : 0) - this.thr) * Math.min(1, 5 * dt);
     this.turbo += ((car.turbo ? 1 : 0) - this.turbo) * Math.min(1, 6 * dt);
@@ -192,6 +196,14 @@ export class GameAudio {
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.35 * v, t + 0.22); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
     pan.pan.value = clamp(side * 0.2, -0.8, 0.8);
     s.connect(x); x.connect(g); g.connect(pan); pan.connect(this.master); s.start(t, Math.random()); s.stop(t + 0.8);
+  }
+  // trueno lejano: retumbo grave con varias ráfagas decrecientes (strength 0..1)
+  thunder(strength = 1) {
+    if (!this.ready || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime + 0.02, v = 0.5 * strength;
+    this.noise(t, 3.6, v, 'lowpass', 170, this.master, 0.7); this.noise(t + 0.15, 2.2, v * 0.6, 'lowpass', 420, this.master, 0.6);
+    for (const [dt, k] of [[0.7, 0.7], [1.5, 0.5], [2.3, 0.35]]) this.noise(t + dt, 1.6, v * k, 'lowpass', 140, this.master, 0.7);
+    this.osc('sine', 44, t, 3, v * 0.5, this.master, { atk: 0.25 });
   }
   horn(big) {
     const t = this.ctx.currentTime, f = big ? [233, 294] : [370, 466], len = big ? 0.5 : 0.28;

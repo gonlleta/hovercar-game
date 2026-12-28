@@ -18,7 +18,7 @@ const dang = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; wh
 // de punto adelantado (pure pursuit): dobla en las esquinas, elige calles al azar y frena detrás de otros autos.
 export class Traffic {
   constructor(scene, models) {
-    this.edges = buildGraph(); this.cars = []; this.t = 0;
+    this.edges = buildGraph(); this.cars = []; this.t = 0; this.signals = null; this.onHonk = null;
     const total = TYPES.reduce((a, t) => a + t.n, 0);
     this.types = TYPES.map(def => {
       const root = models[def.model];
@@ -87,9 +87,18 @@ export class Traffic {
           const dx = ox - c.x, dz = oz - c.z, ahead = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
           if (ahead > 1 && ahead < 16 && lat < 2.8) target = Math.min(target, c.vmax * Math.max(0, (ahead - 6.5) / 9.5));
         };
+        const hornCheck = () => { // el jugador se cruza por delante: frena y toca bocina
+          const dx = player.x - c.x, dz = player.z - c.z, ahead = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
+          if (ahead > 1 && ahead < 14 && lat < 3.2 && c.v > 3 && !(c.hk > this.t)) { c.hk = this.t + 4; this.onHonk?.(c); }
+        };
         for (const o of cars) if (o !== c) check(o.x, o.z);
-        check(player.x, player.z);
+        check(player.x, player.z); hornCheck();
       } else c.free -= dt;
+      const sg = this.signals?.get(e.bx, e.bz);
+      if (sg) { // semáforo al final de la arista: frena ante amarillo/rojo
+        const ax = e.dx !== 0 ? 'x' : 'z', st = this.signals.stateOf(sg, ax), stopD = e.len - s - (ax === 'x' ? sg.hwX : sg.hwZ) - 2 - c.ty.def.half;
+        if (st > 0 && stopD > -1 && stopD < 32 && !(st === 1 && stopD < 7)) target = Math.min(target, c.vmax * Math.max(0, stopD / 24));
+      }
       c.v += (target - c.v) * Math.min(1, 2.2 * dt);
       c.stuck = c.v < 0.4 ? c.stuck + dt : 0;
       if (c.stuck > 3) { c.free = 2.5; c.stuck = 0; }

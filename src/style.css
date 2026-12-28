@@ -48,3 +48,23 @@ html,body{margin:0;height:100%;overflow:hidden;background:#05060f;font-family:In
 #result .rb{margin-top:22px;display:flex;gap:12px}#result button{background:rgba(48,232,255,.12);color:#30e8ff;border:1px solid rgba(48,232,255,.6);padding:9px 16px;font:13px Inter,Arial,sans-serif;cursor:pointer}#result button:hover{background:rgba(48,232,255,.3)}
 .mhead{color:#ffd34a;font:600 12px Inter,Arial,sans-serif;letter-spacing:3px;margin-top:6px}.poi.mis{border-color:rgba(255,211,74,.4)}.md{font-size:11px;opacity:.65;margin-bottom:8px}
 #maplist{max-height:92vh;overflow-y:auto}
+
+/* pantallas: menú, controles, garaje, pausa */
+.screen{position:fixed;inset:0;display:none;z-index:15;color:#e8f6ff;font-family:Inter,Arial,sans-serif}.screen.on{display:flex}
+#menu{flex-direction:column;align-items:flex-start;justify-content:center;padding-left:9vw;background:linear-gradient(90deg,rgba(2,5,12,.82),rgba(2,5,12,0) 70%)}
+#menu .title small{letter-spacing:8px;color:#30e8ff;font-size:13px}#menu h1{margin:4px 0 0;font-size:clamp(48px,9vw,110px);font-weight:200;letter-spacing:.28em;line-height:1;text-shadow:0 0 28px rgba(48,232,255,.5)}
+#menu .title p{letter-spacing:5px;opacity:.6;margin:10px 0 36px;font-size:14px}
+.mbtns{display:flex;flex-direction:column;gap:12px}.mbtns button,.panel button{background:rgba(6,14,26,.55);color:#e8f6ff;border:1px solid rgba(48,232,255,.55);padding:12px 30px;font:500 15px Inter,Arial,sans-serif;letter-spacing:4px;text-transform:uppercase;cursor:pointer;min-width:220px;text-align:left;transition:.15s}
+.mbtns button:hover,.panel button:hover{background:rgba(48,232,255,.22);box-shadow:0 0 18px rgba(48,232,255,.35)}
+#controls,#pause{align-items:center;justify-content:center;background:rgba(2,5,12,.62);backdrop-filter:blur(4px)}
+#garage{align-items:center;justify-content:flex-end;padding-right:5vw;pointer-events:none}#garage .panel{pointer-events:auto}
+.panel{border:1px solid rgba(48,232,255,.5);background:rgba(4,8,16,.78);padding:22px 28px;min-width:320px;box-shadow:0 0 30px rgba(48,232,255,.15)}
+.panel h2{margin:0 0 16px;letter-spacing:6px;font-weight:500;color:#30e8ff;font-size:18px}.panel table{border-collapse:collapse;width:100%}.panel td{padding:6px 10px;border-bottom:1px solid rgba(48,232,255,.15);font-size:14px}.panel td:first-child{color:#ffd34a;white-space:nowrap}
+.panel .rb{margin-top:18px;display:flex;gap:10px}.panel .rb.col{flex-direction:column}.panel .rb button{min-width:0;width:100%;padding:10px 16px;font-size:13px}
+.gl{font-size:12px;letter-spacing:3px;opacity:.7;margin:14px 0 8px;text-transform:uppercase}.vh{display:flex;flex-direction:column;gap:8px}.vh button{padding:10px 14px!important;letter-spacing:1px!important;text-transform:none!important}
+.panel button.sel{border-color:#ffd34a;box-shadow:0 0 14px rgba(255,211,74,.4)}
+.sws{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.panel .sw{min-width:0!important;width:30px;height:30px;padding:0!important;border-radius:50%;background:#222;font-size:14px!important;letter-spacing:0!important;text-align:center!important}
+.sws input[type=color]{width:34px;height:30px;border:1px solid rgba(48,232,255,.5);background:none;padding:0;cursor:pointer}
+#pause label{display:flex;align-items:center;gap:12px;margin:12px 0;font-size:14px;letter-spacing:1px}#pause label input{flex:1;accent-color:#30e8ff}#pause label b{width:44px;text-align:right;font-weight:400;opacity:.7}
+body.st-menu #hud,body.st-menu #nitro,body.st-menu #zone,body.st-menu #dest,body.st-menu #hint,body.st-menu #help,body.st-menu #score,body.st-menu #radio,body.st-menu #mission,body.st-menu #guide,
+body.st-garage #hud,body.st-garage #nitro,body.st-garage #zone,body.st-garage #dest,body.st-garage #hint,body.st-garage #help,body.st-garage #score,body.st-garage #radio,body.st-garage #mission,body.st-garage #guide{display:none!important}
