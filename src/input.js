@@ -8,7 +8,7 @@ export class Input {
       if (k === 'm' && !e.repeat) { onMap?.(); return; }
       if (k === 'r' && !e.repeat) { onRadio?.(); return; }
       if (k === 'f' && !e.repeat) { onRepair?.(); return; }
-      if (k === 'e' && !e.repeat) { onInteract?.(); return; }
+      if (k === 'e') { this.keys.add('e'); if (!e.repeat) onInteract?.(); return; }
       if (k === 'c' && !e.repeat) { onCamera?.(); return; }
       if (k === 'Enter' && !e.repeat) { onEnter?.(); return; }
       if (k === ' ') e.preventDefault();

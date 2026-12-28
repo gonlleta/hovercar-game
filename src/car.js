@@ -127,6 +127,7 @@ export class Car {
     if (g > this.gear) this.shiftT = 0.2;
     this.gear = g; this.shiftT = Math.max(0, this.shiftT - dt);
     const lo = g > 1 ? GEAR_UP[g - 2] / 3.6 : 0, hi = GEAR_UP[g - 1] / 3.6, frac = clampN((sp0 - lo) / (hi - lo), 0, 1);
+    this.rpm = 1000 + 6000 * frac + (this.shiftT > 0 ? -1500 : 0);
     // ---- longitudinal: aceleración progresiva por marcha limitada por la tracción (mojado), freno con rampa, freno motor y resistencia ----
     const brakeTarget = brakeOn && this.v > 0.5 ? 1 : 0;
     this.brakeK += (brakeTarget - this.brakeK) * Math.min(1, 7 * dt);
@@ -177,7 +178,7 @@ export class Car {
     this.position.set(this.x, 0, this.z);
     this.mesh.rotation.y = this.theta;
     // ruedas: giro según la velocidad real (v / radio) y dirección de las delanteras según el volante
-    const steerAng = THREE.MathUtils.clamp(this.delta, -0.55, 0.55);
+    const steerAng = THREE.MathUtils.clamp(this.delta, -0.55, 0.55); this.steerAng = steerAng;
     for (const w of this.wheels) {
       w.spin += this.v * dt / w.r; w.node.rotation.x = -w.spin % (Math.PI * 2);
       if (w.front) w.node.rotation.y = steerAng;

@@ -1,6 +1,7 @@
 import { logs } from './debuglog.js';
 import * as THREE from 'three';
 import { createScene } from './scene.js';
+import { Cockpit } from './cockpit.js';
 import { loadModels } from './models.js';
 import { Car } from './car.js';
 import { World } from './world.js';
@@ -25,7 +26,7 @@ import { UI } from './ui.js';
 import { loadEnvironment } from './envmap.js';
 import { loadLook, saveLook, applyLook } from './garage.js';
 
-const { renderer, scene, camera, updateCamera, cycleCamera, resize, hemi, sun, sky, updateShadows } = createScene();
+const { renderer, scene, camera, updateCamera, cycleCamera, isFP, resize, hemi, sun, sky, updateShadows } = createScene();
 await loadEnvironment(renderer, scene);   // HDRI nocturno (IBL) antes de crear materiales y autos
 renderer.info.autoReset = false;
 const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
@@ -64,6 +65,7 @@ const mapui = new MapUI({
 });
 const setMap = open => { input.locked = mapui.toggle(open); };
 const taller = new Taller({ scene, models, damage, audio, hud });   // taller mecánico 3D (E dentro del box o entrar dañado)
+const cockpit = new Cockpit({ scene, renderer, camera, models, car, damage, quality: 'Alta' });
 const input = new Input({ onRepair: () => state === 'play' && !taller.active && damage.repair(), onRadio: () => audio.nextStation(), onCamera: () => state === 'play' && !taller.active && hud.toast(cycleCamera(), '◉'), onMap: () => state === 'play' && !taller.active && setMap(), onInteract: () => state === 'play' && taller.request(),
   onEsc: () => {
     if (state === 'play') { if (mapui.open) setMap(false); else if (obj.busy) obj.closeResult(); else pause(); }
@@ -153,7 +155,10 @@ function frame() {
   if (sim) audio.update(dt, car, traffic, input);
   world.update(now0 || performance.now() / 1000);
   lights.update(world, fx0 === GHOST ? 0 : car.x, fx0 === GHOST ? 0 : car.z);
-  const yaw = sim ? (taller.active ? (taller.camera(camera, car, dt), sky.position.copy(camera.position), lastYaw) : updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide)) : state === 'pause' ? lastYaw : cinematic(dt);
+  const fpOn = (state === 'play' || state === 'pause') && isFP() && !taller.active, fp = state === 'play' && fpOn && !taller.active && cockpit.ready !== false;
+  cockpit.setActive(fpOn); cockpit.mouseOn = fp; document.body.classList.toggle('fp', fpOn);
+  if (fpOn) car.model.visible = false;
+  const yaw = fp ? (cockpit.update(dt, input, { inTaller: taller.inBox(car), speedNorm: Math.min(1, Math.abs(car.v) / 42) }), sky.position.copy(camera.position), car.theta) : sim ? (taller.active ? (taller.camera(camera, car, dt), sky.position.copy(camera.position), lastYaw) : updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide)) : state === 'pause' ? lastYaw : cinematic(dt);
   lastYaw = yaw;
   if (SHOT && sim) {   // ?shot=front|rear|side|drive: planos fijos de verificación visual del auto (sólo para pruebas)
     if (SHOT === 'drive') { car.v = Math.max(car.v, 24); }
@@ -181,7 +186,7 @@ function frame() {
   reflection.uniforms.uTime.value = now / 1000;
   if (perf) renderer.info.reset();
   updateShadows(fx0 === GHOST ? 0 : car.x, fx0 === GHOST ? 0 : car.z);   // shadow map: una vez por frame (el reflejo y la escena lo reutilizan)
-  world.cull(camera.position, 85); reflection.render(scene, camera, [world.flat]); world.cull(camera.position, 170); // reflejo planar (0.5x) antes del render principal
+  world.cull(camera.position, 85); reflection.render(scene, camera, [world.flat]); world.cull(camera.position, 170); cockpit.renderMirrors(); // reflejo planar (0.5x) antes del render principal
   if (perf) stats.reflCalls = renderer.info.render.calls;
   if (perf) { // medición: draw calls de la escena sola y totales con post-procesado
     renderer.info.reset(); renderer.render(scene, camera);
@@ -196,7 +201,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 frame();
-window.__game = { get state() { return state; }, audio, get speed() { return Math.abs(car.v) * 3.6; }, car, damage, taller, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
+window.__game = { get state() { return state; }, audio, get speed() { return Math.abs(car.v) * 3.6; }, car, damage, taller, cockpit, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
 toMenu();
 if (SHOT) play();
 document.getElementById('loading')?.remove();

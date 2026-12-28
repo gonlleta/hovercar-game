@@ -34,9 +34,9 @@ export function createScene() {
   // Cámara con 3 vistas (tecla C) y transición suave entre parámetros; sigue el rumbo del auto con yaw suavizado
   // y no atraviesa edificios (collide) salvo en la vista capó.
   const MODES = [
+    { name: 'Primera persona', dist: 7.2, dsn: 1.8, h: 2.9, hsn: 0.5, look: 9, lookY: 1.3, fov: 62, fsn: 16, rate: 4.5, fp: true },
     { name: 'Tercera persona cercana', dist: 7.2, dsn: 1.8, h: 2.9, hsn: 0.5, look: 9, lookY: 1.3, fov: 62, fsn: 16, rate: 4.5 },
     { name: 'Tercera persona lejana', dist: 13.5, dsn: 3, h: 5.8, hsn: 1, look: 16, lookY: 1.0, fov: 56, fsn: 14, rate: 3.2 },
-    { name: 'Vista capó', dist: -0.7, dsn: 0, h: 1.05, hsn: 0, look: 30, lookY: 1.05, fov: 74, fsn: 12, rate: 12 },
   ];
   let mode = 0; const cur = { ...MODES[0] }, KEYS = ['dist', 'dsn', 'h', 'hsn', 'look', 'lookY', 'fov', 'fsn', 'rate'];
   const state = { yaw: 0, init: false }, cp = { x: 0, z: 0 };
@@ -64,5 +64,6 @@ export function createScene() {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   }
-  return { renderer, scene, camera, updateCamera, cycleCamera, resize, hemi, sun, sky, updateShadows };
+  const isFP = () => !!MODES[mode].fp;
+  return { renderer, scene, camera, updateCamera, cycleCamera, isFP, resize, hemi, sun, sky, updateShadows };
 }

@@ -9,7 +9,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 const loader = new GLTFLoader();
 const draco = new DRACOLoader(); draco.setDecoderPath(`${import.meta.env.BASE_URL || '/'}draco/`);
 loader.setDRACOLoader(draco);
-const NAMES = ['player_car', 'traffic_sedan', 'traffic_suv', 'taxi_ba', 'colectivo_ba', 'street_lamp', 'sign_bracket', 'building_a', 'building_b', 'building_c',
+const NAMES = ['player_car', 'cockpit', 'traffic_sedan', 'traffic_suv', 'taxi_ba', 'colectivo_ba', 'street_lamp', 'sign_bracket', 'building_a', 'building_b', 'building_c',
   'obelisco', 'boca_subte', 'parada_metrobus',
   'building_d', 'tower_glass', 'tower_top', 'tree', 'traffic_light', 'kiosco', 'banco', 'vereda_modulo', 'taller_ba'];
 

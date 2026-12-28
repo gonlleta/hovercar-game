@@ -84,3 +84,4 @@ body.st-menu #integrity,body.st-garage #integrity,body.st-menu #impact,body.st-g
 #repair .rb{height:10px;border:1px solid rgba(255,211,74,.7);border-radius:6px;background:rgba(6,12,22,.65);overflow:hidden}
 #repair .rb i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff8a1f,#ffd34a);box-shadow:0 0 12px rgba(255,211,74,.7)}
 #repair .rp{margin-top:8px;font-size:34px;font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:2px}
+body.fp #hud{opacity:0}
