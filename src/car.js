@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { upgradeCarMaterials } from './carmaterials.js';
+import { needsPrep, prepareExternalCar, finishPrepared } from './carprep.js';
 import { contactMaterial, contactGeometry } from './contact.js';
 import { beamGeometry, beamMaterial, beamMatrix } from './beams.js';
 
@@ -65,8 +66,9 @@ export class Car {
   // grupo `body` que se inclina levemente (suspensión: balanceo en curvas, cabeceo al acelerar/frenar).
   useModel(root) {
     if (!root) return;
-    const m = normalizeModel(root.clone(true));
-    upgradeCarMaterials(m);   // MeshPhysicalMaterial: clearcoat, vidrio, caucho, discos... (un material por original, compartido entre mallas)
+    // modelos externos (sin ruedas separadas ni piezas nombradas) se adaptan primero; los de Blender sólo se normalizan
+    const ext = needsPrep(root), m = ext ? prepareExternalCar(root) : normalizeModel(root.clone(true));
+    upgradeCarMaterials(m); if (ext) finishPrepared(m);   // MeshPhysicalMaterial: clearcoat, vidrio, caucho, discos... (un material por original, compartido entre mallas)
     this.mats = {}; this.orig = {};
     m.traverse(o => {
       if (!o.isMesh) return;
