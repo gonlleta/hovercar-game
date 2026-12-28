@@ -69,7 +69,7 @@ export class Effects {
     }
     while (this.acc.t >= 1) { // estela del nitro desde las turbinas
       this.acc.t--; const side = R() < 0.5 ? -1 : 1, [x, z] = world(side * 0.55, 2.3);
-      this.trail.emit(x, 0.62, z, -Math.sin(car.theta) * -3 + (R() - 0.5) * 0.4, (R() - 0.5) * 0.3, -Math.cos(car.theta) * -3 + (R() - 0.5) * 0.4, 0.4 + R() * 0.15, 0.45, 0.1, 1.2, 0.62, 0.22, 0.7, 0);
+      this.trail.emit(x, 0.62, z, -Math.sin(car.theta) * -3 + (R() - 0.5) * 0.4, (R() - 0.5) * 0.3, -Math.cos(car.theta) * -3 + (R() - 0.5) * 0.4, 0.3 + R() * 0.1, 0.3, 0.1, 1.2, 0.62, 0.22, 0.7, 0);
     }
     this.sparks.update(dt); this.spray.update(dt); this.trail.update(dt);
   }

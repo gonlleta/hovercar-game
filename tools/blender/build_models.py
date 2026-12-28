@@ -547,4 +547,36 @@ def vereda_modulo():  # tramo de vereda 12.5 × 4 m: baldosas con juntas, cordó
     for k in range(5): box(m, 'trim', (3.2 + k * 0.2, -3.7, 0.18), (0.04, 0.26, 0.012))
     finalize(m, ((6, -10, 4), (0, -2, 0)), ground=False)
 
-for f in (hovercar, sedan, van, street_lamp, sign_bracket, building_a, building_b, building_c, obelisco, hover_taxi, colectivo, boca_subte, parada_metrobus, building_d, tower_glass, tower_top, tree, traffic_light, kiosco, banco, vereda_modulo): f()
+def _flame_layer(m, mat, L, r0, wob, rings=12, seg=16):
+    # llama en forma de gota alargada a lo largo de -Y; origen en la boquilla
+    bm = m.bm(mat); rs = []
+    for i in range(rings + 1):
+        t = i / rings; y = -L * t
+        base = r0 * (1 - t) ** 0.8 * (1 + 0.45 * math.sin(math.pi * min(1, t * 2.2)))
+        ring = []
+        for k in range(seg):
+            a = 2 * math.pi * k / seg
+            r = max(base * (1 + wob * math.sin(3 * a + 6 * t)), 0.0)
+            ring.append(bm.verts.new((r * math.cos(a), y, r * math.sin(a))))
+        rs.append(ring)
+    for i in range(rings):
+        for k in range(seg):
+            a, b = rs[i][k], rs[i][(k + 1) % seg]; c, d = rs[i + 1][(k + 1) % seg], rs[i + 1][k]
+            if i == rings - 1: bm.faces.new((a, b, d))
+            else: bm.faces.new((a, b, c, d))
+
+def nitro_flame():
+    m = Model('nitro_flame')
+    m.mat('flame_outer', 0xff3a08, 0.0, 0.5, emit=0xff3a08, strength=3.0, bevel=False)
+    m.mat('flame_mid', 0xffa010, 0.0, 0.5, emit=0xffa010, strength=3.0, bevel=False)
+    m.mat('flame_core', 0xcfe4ff, 0.0, 0.5, emit=0xcfe4ff, strength=3.0, bevel=False)
+    m.mat('flame_diamond', 0xffffff, 0.0, 0.5, emit=0xffffff, strength=3.0, bevel=False)
+    _flame_layer(m, 'flame_outer', 3.2, 0.30, 0.08)
+    _flame_layer(m, 'flame_mid', 2.4, 0.21, 0.06)
+    _flame_layer(m, 'flame_core', 1.4, 0.12, 0.03)
+    for y, r in ((-0.55, 0.075), (-1.05, 0.06), (-1.5, 0.045)):
+        cyl(m, 'flame_diamond', (0, y, 0), 0.0, r, 0.22, axis='Y', seg=8)
+        cyl(m, 'flame_diamond', (0, y - 0.22, 0), r, 0.0, 0.22, axis='Y', seg=8)
+    finalize(m, ((3, -1.6, 1.5), (0, -1.5, 0)), ground=False)
+
+for f in (nitro_flame, hovercar, sedan, van, street_lamp, sign_bracket, building_a, building_b, building_c, obelisco, hover_taxi, colectivo, boca_subte, parada_metrobus, building_d, tower_glass, tower_top, tree, traffic_light, kiosco, banco, vereda_modulo): f()

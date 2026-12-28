@@ -23,6 +23,7 @@ const reflection = new PlanarReflection(renderer, { scale: 0.5, y: 0.03 });
 const models = await loadModels();
 const car = new Car(scene), world = new World(scene, reflection, models), traffic = new Traffic(scene, models);
 try { car.useModel(models.hovercar); } catch (e) { console.warn('[models] error integrando GLB', e); }
+try { car.useFlame(models.nitro_flame); } catch (e) { console.warn('[models] error en llama de nitro', e); }
 car.setPose(14, 24, 0);   // arranca en la 9 de Julio, mirando al Obelisco
 world.stream(14, 24, 999);
 const fx = new Effects(scene);

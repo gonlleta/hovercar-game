@@ -97,6 +97,42 @@ export class Car {
     this.tailLight.position.set(0, 0.7, 2.4);
     this.glb = true;
   }
+  // Llamas de nitro modeladas en Blender (nitro_flame.glb): una por turbina, aditivas y con degradado
+  // brillante en la boquilla -> transparente en la punta. Escala/parpadeo según turboK.
+  useFlame(root) {
+    if (!root) return;
+    this.flames = [];
+    const gain = { flame_outer: 0.9, flame_mid: 0.95, flame_core: 1.0, flame_diamond: 1.0 };
+    for (const side of [-1, 1]) {
+      const f = root.clone(true);
+      f.traverse(o => {
+        if (!o.isMesh) return;
+        const base = o.material.emissive?.clone() ?? new THREE.Color(1, 0.5, 0.1), g = gain[o.material.name] ?? 1;
+        o.geometry = o.geometry.clone();
+        const pos = o.geometry.attributes.position, col = new Float32Array(pos.count * 4);
+        let zmax = 0.001; for (let i = 0; i < pos.count; i++) zmax = Math.max(zmax, pos.getZ(i));
+        for (let i = 0; i < pos.count; i++) {
+          const k = Math.pow(1 - pos.getZ(i) / zmax, 1.3);
+          col.set([base.r * g, base.g * g, base.b * g, k], i * 4);
+        }
+        o.geometry.setAttribute('color', new THREE.BufferAttribute(col, 4));
+        o.material = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+        o.material.opacity = 0.9; o.frustumCulled = false;
+      });
+      f.position.set(side * 0.52, 0.45, 2.25); f.visible = false; f.userData.ph = Math.random() * 6;
+      this.mesh.add(f); this.flames.push(f);
+    }
+  }
+  updateFlame() {
+    if (!this.flames) return;
+    const k = this.turboK, show = k > 0.03;
+    for (const f of this.flames) {
+      f.visible = show && this.model.visible;
+      if (!show) continue;
+      const fl = 1 + 0.12 * Math.sin(this.t * 41 + f.userData.ph) + 0.06 * Math.sin(this.t * 73 + f.userData.ph * 2);
+      f.scale.set(0.6 + 0.5 * k, 0.6 + 0.5 * k, k * fl * 1.1);
+    }
+  }
   setPose(x, z, theta) {
     this.x = x; this.z = z; this.theta = theta; this.course = theta; this.slip = 0; this.v = 0; this.steer = 0; this.omega = 0;
     this.mesh.position.set(x, 0.35, z); this.mesh.rotation.y = theta;
@@ -149,6 +185,7 @@ export class Car {
     const braking = brakeOn && this.v > 0.5, ud = this.model.userData;
     this.tailLight.intensity += ((braking ? 16 : 5) - this.tailLight.intensity) * Math.min(1, dt * 12);
     const thr = throttleOn ? 1 : 0;
+    this.updateFlame();
     if (this.glb) {
       if (ud.amber) ud.amber.emissiveIntensity = ud.base.amber * (1 + thr * 0.8 + this.turboK * 1.1 + Math.sin(this.t * 25) * 0.05);
       if (ud.tail) ud.tail.emissiveIntensity = ud.base.tail * (braking ? 1.8 : 1);

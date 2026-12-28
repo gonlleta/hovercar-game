@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // Carga de los .glb exportados desde Blender (tools/blender/build_models.py).
 // Si un archivo falla, se devuelve null y el juego sigue con el modelo procedural.
 const loader = new GLTFLoader();
-const NAMES = ['hovercar', 'traffic_sedan', 'traffic_van', 'street_lamp', 'sign_bracket', 'building_a', 'building_b', 'building_c',
+const NAMES = ['hovercar', 'nitro_flame', 'traffic_sedan', 'traffic_van', 'street_lamp', 'sign_bracket', 'building_a', 'building_b', 'building_c',
   'obelisco', 'hover_taxi', 'colectivo_futurista', 'boca_subte', 'parada_metrobus',
   'building_d', 'tower_glass', 'tower_top', 'tree', 'traffic_light', 'kiosco', 'banco', 'vereda_modulo'];
 
