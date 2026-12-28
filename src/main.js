@@ -20,6 +20,7 @@ import { Signals } from './signals.js';
 import { Drones } from './drones.js';
 import { Storm } from './storm.js';
 import { Damage } from './damage.js';
+import { Taller } from './taller.js';
 import { UI } from './ui.js';
 import { loadEnvironment } from './envmap.js';
 import { loadLook, saveLook, applyLook } from './garage.js';
@@ -62,7 +63,8 @@ const mapui = new MapUI({
   onDestination: p => { world.setBeacon(p.bx, p.bz); dest = { ...p }; mapui.toggle(false); input.locked = false; },
 });
 const setMap = open => { input.locked = mapui.toggle(open); };
-const input = new Input({ onRepair: () => state === 'play' && damage.repair(), onRadio: () => audio.nextStation(), onCamera: () => state === 'play' && hud.toast(cycleCamera(), '◉'), onMap: () => state === 'play' && setMap(),
+const taller = new Taller({ scene, models, damage, audio, hud });   // taller mecánico 3D (E dentro del box o entrar dañado)
+const input = new Input({ onRepair: () => state === 'play' && !taller.active && damage.repair(), onRadio: () => audio.nextStation(), onCamera: () => state === 'play' && !taller.active && hud.toast(cycleCamera(), '◉'), onMap: () => state === 'play' && !taller.active && setMap(), onInteract: () => state === 'play' && taller.request(),
   onEsc: () => {
     if (state === 'play') { if (mapui.open) setMap(false); else if (obj.busy) obj.closeResult(); else pause(); }
     else if (state === 'pause') resume(); else if (state === 'garage' || state === 'controls') toMenu();
@@ -98,12 +100,12 @@ const ui = new UI({
   onMenu: name => (name === 'garage' ? openGarage() : name === 'controls' ? openControls() : toMenu()),
 });
 const setState = (st, screen) => { state = st; document.body.className = st === 'menu' || st === 'controls' ? 'st-menu' : st === 'garage' ? 'st-garage' : ''; ui.show(screen, { mission: !!obj.active, quality: QUALITY[quality].label }); audio.paused = st !== 'play'; };
-function toMenu() { obj.abandon(); obj.closeResult(); mapui.toggle(false); input.locked = true; car.mesh.visible = false; setState('menu', 'menu'); }
+function toMenu() { taller.reset(); obj.abandon(); obj.closeResult(); mapui.toggle(false); input.locked = true; car.mesh.visible = false; setState('menu', 'menu'); }
 function openControls() { setState('controls', 'controls'); }
 function openGarage() { car.setPose(14, 24, 0.5); car.turboK = 0; car.mesh.visible = true; input.locked = true; setState('garage', 'garage'); }
-function play() { damage.reset(true); car.setPose(14, 24, 0); car.nitro = 1; car.mesh.visible = true; input.locked = false; input.keys.clear(); world.stream(14, 24, 999); setState('play', null); hud.toast('[M] Mapa · [Esc] Pausa', '◉'); }
+function play() { taller.reset(); damage.reset(true); car.setPose(14, 24, 0); car.nitro = 1; car.mesh.visible = true; input.locked = false; input.keys.clear(); world.stream(14, 24, 999); setState('play', null); hud.toast('[M] Mapa · [Esc] Pausa', '◉'); }
 function pause() { input.locked = true; input.keys.clear(); setState('pause', 'pause'); }
-function resume() { input.locked = false; setState('play', null); }
+function resume() { input.locked = taller.active; setState('play', null); }
 const SHOT = new URLSearchParams(location.search).get('shot');
 let camT = 0;
 function cinematic(dt) {   // menú: órbita lenta alrededor del Obelisco · garaje: órbita alrededor del auto
@@ -135,24 +137,27 @@ function frame() {
   timer.update(); const dt = Math.min(timer.getDelta(), 0.05);
   const sim = state === 'play';
   if (sim) {
-    car.update(dt, input, collide); damage.update(dt, car, true);
-    const crash = traffic.update(dt, car); if (crash) shake = 0.3;
-    obj.update(dt, car, traffic, crash);
-    if (car.bumped > 0.6) shake = Math.max(shake, 0.15);
+    const tk = taller.active;   // cinemática del taller: el auto lo mueve el taller, el tráfico lo ignora
+    if (!tk) car.update(dt, input, collide);
+    damage.update(dt, car, true);
+    const crash = traffic.update(dt, tk ? GHOST : car); if (crash) shake = 0.3;
+    if (!tk) obj.update(dt, car, traffic, crash);
+    if (car.bumped > 0.6 && !tk) shake = Math.max(shake, 0.15);
     signals.update(dt); drones.update(dt, car);
+    taller.update(dt, car, input, !obj.busy && !mapui.open);
   } else if (state === 'menu' || state === 'controls') { traffic.update(dt, GHOST); signals.update(dt); drones.update(dt, GHOST); }
-  damage.setTallerVisible(state === 'play' || state === 'pause'); damage.pulse(performance.now() / 1000);
+  taller.setVisible(state === 'play' || state === 'pause');
   storm.update(state === 'pause' ? 0 : dt);
   const speed = Math.abs(car.v) * 3.6, fx0 = state === 'menu' || state === 'controls' ? GHOST : car;
   world.stream(fx0 === GHOST ? 0 : car.x, fx0 === GHOST ? 0 : car.z);
   if (sim) audio.update(dt, car, traffic, input);
   world.update(now0 || performance.now() / 1000);
   lights.update(world, fx0 === GHOST ? 0 : car.x, fx0 === GHOST ? 0 : car.z);
-  const yaw = sim ? updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide) : state === 'pause' ? lastYaw : cinematic(dt);
+  const yaw = sim ? (taller.active ? (taller.camera(camera, car, dt), sky.position.copy(camera.position), lastYaw) : updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide)) : state === 'pause' ? lastYaw : cinematic(dt);
   lastYaw = yaw;
   if (SHOT && sim) {   // ?shot=front|rear|side|drive: planos fijos de verificación visual del auto (sólo para pruebas)
     if (SHOT === 'drive') { car.v = Math.max(car.v, 24); }
-    else {
+    else if (['front', 'rear', 'side'].includes(SHOT)) {
       const [fx, fz] = car.forward, rx = -fz, rz = fx, P = { front: [fx * 5.4 + rx * 1.6, 1.0, fz * 5.4 + rz * 1.6], rear: [-fx * 5.2 + rx * 3.2, 1.5, -fz * 5.2 + rz * 3.2], side: [rx * 6.2, 1.0, rz * 6.2] }[SHOT];
       camera.position.set(car.x + P[0], P[1], car.z + P[2]); camera.lookAt(car.x, 0.65, car.z); camera.fov = 38; camera.updateProjectionMatrix();
     }
@@ -191,7 +196,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 frame();
-window.__game = { get state() { return state; }, audio, get speed() { return Math.abs(car.v) * 3.6; }, car, damage, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
+window.__game = { get state() { return state; }, audio, get speed() { return Math.abs(car.v) * 3.6; }, car, damage, taller, world, traffic, mapui, camera, stats, info: renderer.info, POIS };
 toMenu();
 if (SHOT) play();
 document.getElementById('loading')?.remove();

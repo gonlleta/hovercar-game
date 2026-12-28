@@ -71,6 +71,10 @@ export class MapUI {
       c.strokeStyle = sel ? '#ffd34a' : '#30e8ff'; c.lineWidth = sel ? 2.5 : 1.5;
       c.beginPath(); c.arc(x, y, 9 + (sel ? 2 * Math.sin(t * 5) : 0), 0, 7); c.stroke();
       c.fillStyle = c.strokeStyle; c.beginPath(); c.arc(x, y, 3, 0, 7); c.fill();
+      if (p.icon === 'wrench') {   // llave inglesa del taller
+        c.save(); c.translate(x, y); c.rotate(-0.8); c.fillStyle = c.strokeStyle = sel ? '#ffd34a' : '#ffb347'; c.lineWidth = 3; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(0, -3); c.lineTo(0, 8); c.stroke(); c.beginPath(); c.arc(0, -6, 4, 0.5, Math.PI * 2 - 0.5); c.stroke(); c.restore();
+      }
     }
     // destino marcado
     if (dest) {

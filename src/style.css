@@ -78,3 +78,9 @@ body.st-garage #hud,body.st-garage #nitro,body.st-garage #zone,body.st-garage #d
 #impact.hit{animation:impactf .45s ease-out}
 @keyframes impactf{0%{opacity:1}100%{opacity:0}}
 body.st-menu #integrity,body.st-garage #integrity,body.st-menu #impact,body.st-garage #impact{display:none!important}
+
+#repair{position:fixed;left:50%;bottom:14%;transform:translateX(-50%);width:min(520px,80vw);text-align:center;color:#dff6ff;font:600 15px Inter,Arial,sans-serif;letter-spacing:4px;opacity:0;transition:opacity .35s;pointer-events:none;text-shadow:0 0 10px rgba(0,0,0,.8)}
+#repair.on{opacity:1}#repair .rt{color:#ffd34a;margin-bottom:10px}#repair .rt.ok{color:#7dff6a}
+#repair .rb{height:10px;border:1px solid rgba(255,211,74,.7);border-radius:6px;background:rgba(6,12,22,.65);overflow:hidden}
+#repair .rb i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff8a1f,#ffd34a);box-shadow:0 0 12px rgba(255,211,74,.7)}
+#repair .rp{margin-top:8px;font-size:34px;font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:2px}

@@ -1,6 +1,6 @@
 // Teclado: W/↑ acelerar, S/↓ frenar/reversa, A/D o ←/→ girar. Shift: nitro. Espacio: drift. C: cámara. M abre/cierra el mapa, Esc lo cierra. R cambia de estación de radio.
 export class Input {
-  constructor({ onMap, onEsc, onRadio, onCamera, onEnter, onRepair } = {}) {
+  constructor({ onMap, onEsc, onRadio, onCamera, onEnter, onRepair, onInteract } = {}) {
     this.keys = new Set(); this.locked = false;
     const norm = e => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
     addEventListener('keydown', e => {
@@ -8,6 +8,7 @@ export class Input {
       if (k === 'm' && !e.repeat) { onMap?.(); return; }
       if (k === 'r' && !e.repeat) { onRadio?.(); return; }
       if (k === 'f' && !e.repeat) { onRepair?.(); return; }
+      if (k === 'e' && !e.repeat) { onInteract?.(); return; }
       if (k === 'c' && !e.repeat) { onCamera?.(); return; }
       if (k === 'Enter' && !e.repeat) { onEnter?.(); return; }
       if (k === ' ') e.preventDefault();

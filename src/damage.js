@@ -21,7 +21,7 @@ export class Damage {
     this.uDmg = { value: new THREE.Vector4() }; this.uTotal = { value: 0 };
     this.mask = new THREE.TextureLoader().load('/textures/damage_mask.png'); this.mask.wrapS = this.mask.wrapT = THREE.RepeatWrapping; this.mask.colorSpace = THREE.NoColorSpace;
     this.lastImpact = null; this.hits = 0; this.lk = { amber: 1, tail: 1, white: 1 };
-    this.buildHud(); this.buildTaller();
+    this.buildHud();   // el taller ahora es el modelo 3D de taller.js (ya no hay aro de auto-reparación)
   }
   get total() { const v = ZONES.map(k => this.z[k]); return Math.min(1, 0.55 * Math.max(...v) + 0.45 * v.reduce((a, b) => a + b, 0) / 4); }
 
@@ -129,10 +129,6 @@ export class Damage {
   update(dt, car, active) {
     if (!this.car || !this.has) return;
     this.t += dt; this.cool = Math.max(0, this.cool - dt);
-    if (active) {
-      const dx = car.x - TALLER.x, dz = car.z - TALLER.z, inT = Math.hypot(dx, dz) < TALLER.r;
-      if (inT && this.total > 0.001 && !this.rep) { this.rep = 1; this.hud?.toast('TALLER · REPARANDO…', '🔧'); }
-    }
     if (this.rep) {
       let left = 0; for (const k of ZONES) { this.z[k] = Math.max(0, this.z[k] - dt / 1.6); left += this.z[k]; }
       if (this.total < 0.2) for (const p of [...this.detached]) this.restorePart(p);

@@ -12,7 +12,7 @@ export class UI {
     this.controls = div('controls', `<div class="panel"><h2>CONTROLES</h2><table>
       <tr><td>W / ↑</td><td>Acelerar</td></tr><tr><td>S / ↓</td><td>Frenar / reversa</td></tr><tr><td>A D / ← →</td><td>Girar</td></tr>
       <tr><td>Shift</td><td>Nitro</td></tr><tr><td>Espacio</td><td>Drift</td></tr><tr><td>C</td><td>Cambiar cámara</td></tr>
-      <tr><td>R</td><td>Radio</td></tr><tr><td>M</td><td>Mapa y misiones</td></tr><tr><td>Esc</td><td>Pausa</td></tr><tr><td>Enter</td><td>Reiniciar misión (resultado)</td></tr></table>
+      <tr><td>R</td><td>Radio</td></tr><tr><td>M</td><td>Mapa y misiones</td></tr><tr><td>E</td><td>Taller (dentro del box amarillo)</td></tr><tr><td>Esc</td><td>Pausa</td></tr><tr><td>Enter</td><td>Reiniciar misión (resultado)</td></tr></table>
       <div class="rb"><button data-a="menu">Volver</button></div></div>`);
     this.garage = div('garage', `<div class="panel side"><h2>GARAJE</h2>
       <div class="gl">Vehículo</div><div class="vh">${VEHICLES.map(v => `<button data-k="vehicle" data-c="${v.id}">${v.name}</button>`).join('')}</div>

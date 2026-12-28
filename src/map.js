@@ -90,6 +90,7 @@ export const POIS = [
   { id: 'florida', name: 'Florida y Corrientes', bx: 480, bz: 0, pose: { x: 410, z: 4.5, h: -Math.PI / 2 } },
   { id: 'mayo', name: 'Av. de Mayo (extremo sur)', bx: -100, bz: 900, pose: { x: -190, z: 903.5, h: -Math.PI / 2 } },
   { id: 'cordoba', name: 'Av. Córdoba (extremo norte)', bx: 100, bz: -720, pose: { x: 11.5, z: -640, h: 0 } },
+  { id: 'taller', name: 'Taller Mecánico 24 hs', bx: 32, bz: 46, pose: { x: 11.5, z: 75, h: 0 }, icon: 'wrench' },
 ];
 
 // ---- Grafo de tráfico: grilla completa de nodos (calle × calle); sin callejones sin salida ----

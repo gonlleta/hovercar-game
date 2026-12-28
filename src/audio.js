@@ -228,4 +228,25 @@ export class GameAudio {
     const t = this.ctx.currentTime, f = big ? [233, 294] : [370, 466], len = big ? 0.5 : 0.28;
     for (const hz of f) for (const [a, b] of [[0, len], [len + 0.12, len * 0.8]]) this.osc('square', hz, t + a, b, 0.07, this.master, { cut: 1800, atk: 0.01 });
   }
+
+  // ---- taller: sonidos procedurales de reparación ----
+  _ok() { return this.ready && this.ctx.state === 'running'; }
+  wrench() {   // pistola neumática: ráfaga de 'tac-tac-tac' con silbido de aire
+    if (!this._ok()) return; const t = this.ctx.currentTime + 0.02;
+    for (let i = 0; i < 6; i++) { const a = t + i * 0.055; this.osc('square', 170 + Math.random() * 25, a, 0.05, 0.07, this.master, { cut: 1400, atk: 0.002 }); this.noise(a, 0.045, 0.16, 'bandpass', 2200, this.master, 1.2); }
+    this.noise(t + 0.34, 0.25, 0.07, 'highpass', 4200, this.master, 0.7);
+  }
+  weld() {     // crepitar de soldadura
+    if (!this._ok()) return; const t = this.ctx.currentTime + 0.02;
+    for (let i = 0; i < 14; i++) this.noise(t + Math.random() * 0.45, 0.02 + Math.random() * 0.03, 0.12 + Math.random() * 0.1, 'highpass', 3000 + Math.random() * 3000, this.master, 0.8);
+    this.osc('sawtooth', 100, t, 0.45, 0.025, this.master, { cut: 900, atk: 0.02 });
+  }
+  clank() {    // ajuste metálico
+    if (!this._ok()) return; const t = this.ctx.currentTime + 0.02, f = 520 + Math.random() * 380;
+    this.osc('triangle', f, t, 0.35, 0.1, this.master, { atk: 0.001 }); this.osc('sine', f * 2.76, t, 0.2, 0.05, this.master, { atk: 0.001 }); this.noise(t, 0.04, 0.2, 'bandpass', 3000, this.master, 2);
+  }
+  chime() {    // confirmación limpia al 100%
+    if (!this._ok()) return; const t = this.ctx.currentTime + 0.02;
+    [[659, 0], [880, 0.14], [1319, 0.3]].forEach(([f, d]) => { this.osc('sine', f, t + d, 0.9, 0.12, this.master, { atk: 0.01 }); this.osc('sine', f * 2, t + d, 0.5, 0.03, this.master, { atk: 0.01 }); });
+  }
 }

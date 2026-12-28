@@ -854,6 +854,72 @@ def colectivo_ba():
     add_wheels(m, 0.5, 0.30, 0.30, 1.10, 3.4, -3.0, spokes=8)
     finalize(m, ((-7.5, -10, 4), (0, 0, 1.4)))
 
+def taller_ba():  # taller mecánico porteño: origen en el umbral del portón, interior hacia +Y (glTF -Z), ancho ±12, fondo 16, alto 7
+    m = Model('taller_ba'); mats_common(m)
+    m.mat('wall', 0x8b8579, 0.0, 0.9, bevel=False); m.mat('wall_in', 0x9a978f, 0.0, 0.85, bevel=False); m.mat('floor_in', 0x4b4c4f, 0.0, 0.55, bevel=False)
+    m.mat('band', 0xb8902a, 0.0, 0.7, bevel=False); m.mat('shutter', 0x7d8187, 0.9, 0.4); m.mat('steel', 0x9aa0a8, 1.0, 0.3); m.mat('paint_y', 0xc9a227, 0.2, 0.5)
+    m.mat('paint_r', 0x8e1b1b, 0.2, 0.5); m.mat('rubber', 0x0c0c0d, 0.0, 0.9); m.mat('wood', 0x5a4128, 0.0, 0.7); m.mat('barrel', 0x1f3d6b, 0.5, 0.5)
+    m.mat('emit_led', 0xf4f8ff, 0, 0.3, 0xe8f0ff, 5.0, False); m.mat('emit_sign', 0xffb347, 0, 0.4, 0xffa530, 3.2, False)
+    m.mat('emit_red', 0xff3b30, 0, 0.4, 0xff3b30, 2.5, False)
+    W2, D, H, DW, DH = 12.0, 16.0, 7.0, 4.2, 4.4   # semiancho, fondo, alto, semiancho de portón, alto de portón
+    # piso interior y vereda de acceso
+    box(m, 'floor_in', (0, D / 2, 0.05), (2 * W2, D, 0.1)); box(m, 'floor_in', (0, -1.0, 0.04), (2 * DW + 1, 2.0, 0.08))
+    # fosa (pit) con escalones y barandas
+    box(m, 'black_matte', (-5.5, 8.0, 0.08), (1.2, 4.6, 0.04))
+    for y in (5.6, 10.4): box(m, 'paint_y', (-5.5, y, 0.12), (1.5, 0.12, 0.03))
+    for x in (-6.2, -4.8): box(m, 'paint_y', (x, 8.0, 0.12), (0.12, 4.9, 0.03))
+    # fachada (planta con vano) + franja + cartel
+    for sx in (-1, 1):
+        w = W2 - DW; box(m, 'wall', (sx * (DW + w / 2), 0, H / 2), (w, 0.4, H))
+    box(m, 'wall', (0, 0, DH + (H - DH) / 2), (2 * DW, 0.4, H - DH))
+    box(m, 'band', (0, -0.22, 0.45), (2 * W2, 0.06, 0.9))
+    for sx in (-1, 1): box(m, 'steel', (sx * (DW + 0.1), -0.05, DH / 2), (0.22, 0.5, DH)); 
+    box(m, 'steel', (0, -0.05, DH + 0.1), (2 * DW + 0.4, 0.5, 0.22))
+    # portón enrollable levantado: cajón + lamas visibles arriba
+    box(m, 'shutter', (0, -0.35, DH + 0.55), (2 * DW, 0.5, 0.7))
+    for k in range(7): box(m, 'steel', (0, -0.62, DH + 0.25 + k * 0.1), (2 * DW, 0.03, 0.03))
+    for sx in (-1, 1): box(m, 'steel', (sx * (DW - 0.15), -0.12, DH / 2), (0.1, 0.12, DH))
+    # cartel luminoso
+    box(m, 'black_matte', (0, -0.45, 6.0), (11.0, 0.25, 1.5)); box(m, 'steel', (0, -0.55, 6.78), (11.2, 0.1, 0.06)); box(m, 'steel', (0, -0.55, 5.22), (11.2, 0.1, 0.06))
+    add_text(m, 'emit_sign', 'TALLER MECÁNICO 24 HS', (0, -0.6, 5.72), 0.72, RX90, 0.05)
+    box(m, 'emit_red', (-5.2, -0.6, 6.4), (0.5, 0.03, 0.12))
+    # ventanas laterales de fachada con reja
+    for sx in (-1, 1):
+        box(m, 'glass', (sx * 8.9, -0.21, 3.0), (2.2, 0.04, 1.4)); box(m, 'steel', (sx * 8.9, -0.25, 3.0), (2.3, 0.04, 0.06))
+        for k in range(5): box(m, 'steel', (sx * 8.9 - 1.0 + k * 0.5, -0.26, 3.0), (0.04, 0.04, 1.4))
+    # muros laterales, fondo y techo
+    for sx in (-1, 1): box(m, 'wall_in', (sx * (W2 - 0.1), D / 2, H / 2), (0.3, D, H))
+    box(m, 'wall_in', (0, D, H / 2), (2 * W2, 0.3, H)); box(m, 'wall_in', (0, D / 2, H + 0.1), (2 * W2 + 0.4, D + 0.4, 0.3))
+    box(m, 'band', (0, D - 0.17, 0.6), (2 * W2 - 0.4, 0.04, 1.2))
+    # techo interior con cabriadas y tubos LED
+    for y in (2.5, 6.5, 10.5, 14.0): box(m, 'metal_dark', (0, y, H - 0.35), (2 * W2 - 0.4, 0.25, 0.3))
+    for y in (3.5, 7.5, 11.5):
+        for x in (-6.0, 0.0, 6.0): box(m, 'steel', (x, y, H - 0.55), (3.2, 0.12, 0.05)); box(m, 'emit_led', (x, y, H - 0.6), (3.0, 0.08, 0.04))
+    # elevador de 2 columnas
+    for sx in (-1, 1):
+        box(m, 'paint_y', (5.0 + sx * 1.9, 11.5, 2.0), (0.28, 0.4, 4.0)); box(m, 'metal_dark', (5.0 + sx * 1.9, 11.5, 0.15), (0.6, 1.2, 0.1))
+        box(m, 'steel', (5.0 + sx * 1.9, 10.6, 1.1), (0.14, 1.9, 0.12)); box(m, 'steel', (5.0 + sx * 1.9, 12.4, 1.1), (0.14, 1.9, 0.12))
+        for y in (9.8, 11.4): box(m, 'rubber', (5.0 + sx * 1.9, y, 1.2), (0.14, 0.2, 0.08))
+    box(m, 'metal_dark', (5.0, 11.5, 3.95), (3.8, 0.35, 0.18))
+    # estantería con herramientas (pared derecha)
+    for i in range(3):
+        box(m, 'steel', (W2 - 0.9, 5.0 + i * 3.0, 1.0), (0.04, 0.04, 2.0))
+    for z in (0.5, 1.1, 1.7): box(m, 'steel', (W2 - 0.9, 6.5, z), (0.7, 6.0, 0.05))
+    for k in range(9):
+        z = 0.5 if k < 3 else (1.1 if k < 6 else 1.7); box(m, ('paint_r', 'paint_y', 'barrel')[k % 3], (W2 - 0.9, 4.2 + (k % 3) * 2.2 + 0.4 * (k // 3), z + 0.17), (0.45, 0.5, 0.28))
+    box(m, 'wood', (W2 - 0.4, 12.0, 1.6), (0.05, 3.5, 1.2))   # tablero de herramientas
+    for k in range(10): box(m, 'steel', (W2 - 0.45, 10.6 + k * 0.32, 1.7 + (k % 3) * 0.18), (0.04, 0.05, 0.4))
+    # pilas de neumáticos (pared izquierda) y barriles
+    for (y, n) in ((3.0, 5), (4.1, 4), (13.5, 6)):
+        for k in range(n): torus(m, 'rubber', (-W2 + 1.2, y, 0.14 + k * 0.27), 0.27, 0.13, 'Z', 20, 8)
+    for y in (13.0, 14.1): cyl(m, 'barrel', (-W2 + 1.1, y, 0.45), 0.3, 0.3, 0.9, 'Z', 14)
+    # banco de trabajo con morsa y gabinete rodante
+    box(m, 'wood', (6.5, 15.2, 0.95), (3.2, 0.8, 0.08)); box(m, 'steel', (6.5, 15.2, 0.45), (3.0, 0.7, 0.9)); box(m, 'metal_dark', (7.5, 15.0, 1.1), (0.2, 0.2, 0.2))
+    box(m, 'paint_r', (3.0, 15.3, 0.7), (1.0, 0.7, 1.4)); box(m, 'steel', (3.0, 14.94, 1.0), (0.9, 0.02, 0.05))
+    # luz exterior sobre el portón
+    box(m, 'emit_led', (0, -0.8, 7.1), (1.5, 0.2, 0.08))
+    finalize(m, ((-16, -20, 9), (0, 6, 2.5)), ground=False)
+
 ONLY = os.environ.get('ONLY')
-for f in (player_car, taxi_ba, traffic_sedan, traffic_suv, colectivo_ba, street_lamp, sign_bracket, building_a, building_b, building_c, obelisco, boca_subte, parada_metrobus, building_d, tower_glass, tower_top, tree, traffic_light, kiosco, banco, vereda_modulo):
+for f in (player_car, taxi_ba, traffic_sedan, traffic_suv, colectivo_ba, street_lamp, sign_bracket, building_a, building_b, building_c, obelisco, boca_subte, parada_metrobus, building_d, tower_glass, tower_top, tree, traffic_light, kiosco, banco, vereda_modulo, taller_ba):
     if not ONLY or f.__name__ in ONLY.split(','): f()

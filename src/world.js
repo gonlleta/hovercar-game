@@ -213,6 +213,7 @@ export class World {
     for (let t = t0; t0 < t1 && t < t1 - 6;) {
       const bw = Math.min(9 + r() * 7, t1 - t), dep = 11 + r() * 3;
       const [fx, fz] = at(t + bw / 2);
+      if (b.i === 6 && b.j === 5 && side === 'W' && fz + bw / 2 > 32 && fz - bw / 2 < 60) { t += bw; continue; }   // hueco para el Taller Mecánico
       const boost = 1 + 0.4 * Math.max(0, 1 - Math.hypot(fx, fz) / 350);
       const hbase = (kind === '9j' ? 26 + Math.pow(r(), 1.3) * 40 : kind === 'cor' ? 18 + r() * 20 : 14 + r() * 18) * boost;
       this.building(fx, fz, nx, nz, phi, bw, dep, hbase, kind, r, fac, li++);
