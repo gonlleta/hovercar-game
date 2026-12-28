@@ -25,7 +25,9 @@ export function bakeParts(root, pre) {
   const parts = [];
   root.traverse(o => {
     if (!o.isMesh) return;
+    if (o.name.startsWith('windshield_crack')) return;   // el parabrisas astillado sólo se usa en el auto del jugador
     const g = o.geometry.clone();
+    g.morphAttributes = {}; g.morphTargetsRelative = false;   // el tráfico instancia sin morph targets (las abolladuras son sólo del auto del jugador)
     const m = o.matrixWorld.clone();
     if (pre) m.premultiply(pre);
     g.applyMatrix4(m);

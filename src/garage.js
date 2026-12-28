@@ -17,8 +17,8 @@ function tuneTaxi(car) {
   const m = car.model, yellow = car.mats.taxi_yellow, glowM = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.8, 0.2), toneMapped: false });
   car.under = glowM;
   const add = (g, mat, x, y, z) => { const o = new THREE.Mesh(g, mat); o.position.set(x, y, z); m.add(o); return o; };
-  add(new THREE.BoxGeometry(2.0, 0.06, 0.5), yellow, 0, 1.12, 2.3);                    // alerón
-  for (const s of [-1, 1]) { add(new THREE.BoxGeometry(0.07, 0.32, 0.12), yellow, s * 0.72, 0.95, 2.28); add(new THREE.BoxGeometry(0.05, 0.05, 3.6), glowM, s * 0.93, 0.14, 0); }   // soportes + luz de suelo
+  // alerón, soportes, polleras y turbinas ahora vienen modelados en Blender (hover_taxi.glb)
+  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.05, 0.05, 3.6), glowM, s * 0.93, 0.14, 0);   // luz de suelo
   add(new THREE.BoxGeometry(1.8, 0.05, 0.05), glowM, 0, 0.14, 1.85); add(new THREE.BoxGeometry(1.8, 0.05, 0.05), glowM, 0, 0.14, -1.85);
 }
 

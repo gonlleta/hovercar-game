@@ -205,6 +205,16 @@ export class GameAudio {
     for (const [dt, k] of [[0.7, 0.7], [1.5, 0.5], [2.3, 0.35]]) this.noise(t + dt, 1.6, v * k, 'lowpass', 140, this.master, 0.7);
     this.osc('sine', 44, t, 3, v * 0.5, this.master, { atk: 0.25 });
   }
+  // choque: golpe metálico grave + arrastre de chapa + (opcional) crujido de vidrio astillado. strength 0..1.2
+  crash(strength = 1, glass = false) {
+    if (!this.ready || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime + 0.005, v = Math.min(1, strength);
+    this.osc('sine', 85, t, 0.35, 0.55 * v, this.master, { atk: 0.002 }); this.osc('sine', 48, t, 0.5, 0.6 * v, this.master, { atk: 0.003 });
+    this.noise(t, 0.28, 0.5 * v, 'lowpass', 520, this.master, 0.7);
+    this.osc('triangle', 310 + Math.random() * 40, t, 0.35, 0.12 * v, this.master, { atk: 0.001 }); this.osc('square', 473, t, 0.2, 0.05 * v, this.master, { atk: 0.001, cut: 2400 });
+    this.noise(t + 0.03, 0.35 + 0.5 * v, 0.28 * v, 'bandpass', 2600, this.master, 1.4);      // rayón / arrastre de chapa
+    if (glass) for (let i = 0; i < 6; i++) this.noise(t + 0.02 + i * 0.045, 0.09, 0.22 * v, 'highpass', 5200 + Math.random() * 2500, this.master, 0.8);   // vidrio
+  }
   horn(big) {
     const t = this.ctx.currentTime, f = big ? [233, 294] : [370, 466], len = big ? 0.5 : 0.28;
     for (const hz of f) for (const [a, b] of [[0, len], [len + 0.12, len * 0.8]]) this.osc('square', hz, t + a, b, 0.07, this.master, { cut: 1800, atk: 0.01 });

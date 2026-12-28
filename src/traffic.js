@@ -110,7 +110,7 @@ export class Traffic {
       const dx = player.x - cx, dz = player.z - cz, d = Math.hypot(dx, dz), R = 1.5 + c.ty.def.r;
       if (d < R && d > 1e-4) {
         const nx = dx / d, nz = dz / d;
-        player.x += nx * (R - d); player.z += nz * (R - d); player.bump(nx, nz, 1.2); hit = true;
+        player.x += nx * (R - d); player.z += nz * (R - d); player.bump(nx, nz, 1.2, Math.max(0, c.v)); hit = true;
         c.v *= 0.6;
       }
     }

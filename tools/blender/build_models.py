@@ -76,7 +76,7 @@ def surface_panel(m, mat, st, y0, y1, hw, xoff=0.0, lift=0.012):
 def spin_about_y(c, ang):
     return Matrix.Translation(Vector(c)) @ Matrix.Rotation(ang, 4, 'Y')
 
-def finalize(m, preview_view=None, ground=True):
+def finalize(m, preview_view=None, ground=True, damage=None):
     objs = []
     for name, bm in m.bms.items():
         if not bm.faces: continue
@@ -107,13 +107,173 @@ def finalize(m, preview_view=None, ground=True):
         if hasattr(o.data, 'use_auto_smooth'): o.data.use_auto_smooth = True; o.data.auto_smooth_angle = math.pi  # Blender 4.0
         o.data.update(); tris += sum(len(p.vertices) - 2 for p in o.data.polygons)
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    if damage: objs = damage_pipeline(m, objs, damage)
     allv = [o.matrix_world @ v.co for o in objs for v in o.data.vertices]
     bb = [(min(c[i] for c in allv), max(c[i] for c in allv)) for i in range(3)]
     print(f'[{m.name}] tris={tris} bbox X={bb[0][0]:.2f}..{bb[0][1]:.2f} Y(frente +)={bb[1][0]:.2f}..{bb[1][1]:.2f} Z={bb[2][0]:.2f}..{bb[2][1]:.2f}')
     bpy.ops.object.select_all(action='SELECT')
-    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, m.name + '.glb'), export_format='GLB', use_selection=True, export_apply=True, export_yup=True,
-                              export_cameras=False, export_lights=False, export_materials='EXPORT')
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, m.name + '.glb'), export_format='GLB', use_selection=True, export_apply=not damage, export_yup=True,
+                              export_cameras=False, export_lights=False, export_materials='EXPORT',
+                              **(dict(export_morph=True, export_morph_normal=True, export_morph_tangent=False) if damage else {}))
     if PREV and preview_view: render_preview(m.name, *preview_view)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# SISTEMA DE DAÑO: separa el chasis en piezas nombradas, subdivide las zonas de impacto y crea Shape Keys reales
+# (damage_front / damage_left / damage_right / damage_rear) + malla de parabrisas astillado (windshield_crack).
+# ---------------------------------------------------------------------------------------------------------------
+import random
+PARTS = ['body_main', 'hood', 'bumper_front', 'bumper_rear', 'fender_left', 'fender_right', 'spoiler_rear',
+         'stabilizer_left', 'stabilizer_right', 'windshield', 'thruster_left', 'thruster_right']
+DMG_KEYS = ['damage_front', 'damage_left', 'damage_right', 'damage_rear']
+
+def classify(cfg, mat, c, n):
+    x, y, z = c
+    if mat == 'glass':
+        return 'windshield' if (y > 0.35 and n.y > 0.25 and abs(x) < 0.9 and z > 0.5) else 'body_main'
+    if mat in ('metal_dark', 'emit_amber', 'black_matte') and y < cfg['thr_y'] and mat != 'black_matte':
+        tcx, tcz = cfg['thr_c']
+        if math.hypot(abs(x) - tcx, z - tcz) < 0.30: return 'thruster_left' if x < 0 else 'thruster_right'
+    if y < cfg['sp_y'] and z > cfg['sp_z']: return 'spoiler_rear'
+    if abs(x) > cfg['stab_x']: return 'stabilizer_left' if x < 0 else 'stabilizer_right'
+    if y > cfg['yf'] - 0.55 and z < 0.7: return 'bumper_front'
+    if y < cfg['yr'] + 0.45 and z < 0.8: return 'bumper_rear'
+    if abs(x) > 0.55 and 0.4 < y <= cfg['yf'] - 0.55: return 'fender_left' if x < 0 else 'fender_right'
+    if cfg['hood_y0'] < y <= cfg['yf'] - 0.5 and n.z > 0.2 and z < cfg['hood_z']: return 'hood'
+    return 'body_main'
+
+def lumps_for(cfg, key):
+    yf, yr = cfg['yf'], cfg['yr']
+    if key == 'damage_front':
+        return [((0, yf, .35), (0, -1, -.12), .55, 1.25), ((0, yf - .95, .6), (0, -.3, -.6), .17, .95),
+                ((-.65, yf - .25, .4), (.35, -1, 0), .3, .7), ((.55, yf - .5, .4), (-.25, -1, 0), .22, .6)]
+    if key == 'damage_rear':
+        return [((0, yr, .35), (0, 1, .1), .34, 1.35), ((.5, yr + .3, .5), (0, 1, -.2), .16, .6), ((-.45, yr + .2, .4), (0, 1, .2), .14, .55)]
+    sg = -1 if key == 'damage_left' else 1
+    return [((sg * 1.0, 0.0, .4), (-sg, 0, .05), .2, 1.3), ((sg * 1.0, yf * .45, .4), (-sg, .15, 0), .16, .8), ((sg * .95, yr * .5, .45), (-sg, -.1, 0), .13, .75)]
+
+def dent(cfg, key, p):
+    d = Vector((0, 0, 0)); x, y, z = p
+    for (P, D, A, R) in lumps_for(cfg, key):
+        dx, dy, dz = x - P[0], y - P[1], z - P[2]
+        r = math.sqrt(dx * dx + dy * dy + dz * dz) / R
+        if r >= 1: continue
+        f = (1 - r * r) ** 2
+        Dv = Vector(D).normalized()
+        fold = 1 + 0.3 * math.sin(r * 11.0 + 0.7 * dz * 6) * (1 - r)                       # pliegues metálicos
+        lip = 0.35 * A * math.sin(r * math.pi) ** 2 * (-1 if r < .55 else .5)              # labio levantado alrededor
+        noise = 0.02 * math.sin(41 * x + 23 * y + 17 * z) * f
+        d += Dv * (A * f * fold + noise) + Vector((0, 0, 1)) * (lip * f) * 0.4 + Vector((0, 0, 0.02 * math.sin(29 * x + 13 * y) * f))
+    return d
+
+def crack_mesh(cfg, wverts):
+    """Grietas finas sobre el plano del parabrisas (se muestran en el juego con >40% de daño frontal)."""
+    xs = [v.x for v in wverts]; ys = [v.y for v in wverts]; zs = [v.z for v in wverts]
+    n = len(wverts); my = sum(ys) / n; mz = sum(zs) / n
+    k = sum((y - my) * (z - mz) for y, z in zip(ys, zs)) / max(1e-6, sum((y - my) ** 2 for y in ys))   # z = mz + k (y - my)
+    ex = max(abs(min(xs)), abs(max(xs))) * 0.9
+    tdir = Vector((0, 1, k)).normalized(); nrm = Vector((1, 0, 0)).cross(tdir).normalized()
+    if nrm.z < 0: nrm = -nrm
+    def pt(x, y): return Vector((x, y, mz + k * (y - my))) + nrm * 0.012
+    rnd = random.Random(7); cx, cy = 0.12, my - 0.02
+    bm = bmesh.new()
+    def seg(a, b, w):
+        d = (b - a); side = d.cross(nrm).normalized() * w
+        vs = [bm.verts.new(q) for q in (a - side, a + side, b + side * 0.6, b - side * 0.6)]
+        bm.faces.new(vs)
+    ymin, ymax = min(ys), max(ys); rad = min(ex, (ymax - ymin) * 0.9)
+    for i in range(11):
+        ang = i * math.tau / 11 + rnd.uniform(-.2, .2); L = rad * rnd.uniform(0.55, 1.0); cur = (cx, cy); steps = 6
+        for s in range(steps):
+            a = ang + rnd.uniform(-.25, .25); step = L / steps
+            nx, ny = cur[0] + math.cos(a) * step, cur[1] + math.sin(a) * step * 0.75
+            if abs(nx) > ex or ny < ymin + .02 or ny > ymax - .02: break
+            seg(pt(*cur), pt(nx, ny), 0.0075 * (1 - s / steps * 0.6)); cur = (nx, ny)
+            if s == 2 and rnd.random() < .7:   # ramal
+                a2 = a + rnd.choice((-1, 1)) * 0.7; seg(pt(*cur), pt(cur[0] + math.cos(a2) * step * 1.4, cur[1] + math.sin(a2) * step * 1.1), 0.0045)
+    for rr in (0.09, 0.2, 0.34):          # fisuras concéntricas incompletas
+        a0 = rnd.uniform(0, 6); prev = None
+        for j in range(15):
+            a = a0 + j * 0.37; q = (cx + math.cos(a) * rr * 1.2, cy + math.sin(a) * rr * 0.8 + rnd.uniform(-.01, .01))
+            if prev and abs(q[0]) < ex and ymin + .02 < q[1] < ymax - .02 and rnd.random() > .15: seg(pt(*prev), pt(*q), 0.004)
+            prev = q
+    for _ in range(26):                    # astillas
+        px, py = cx + rnd.gauss(0, .12), cy + rnd.gauss(0, .1); sz = rnd.uniform(.012, .03); a = rnd.uniform(0, 3)
+        seg(pt(px, py), pt(px + math.cos(a) * sz, py + math.sin(a) * sz), sz * .5)
+    me = bpy.data.meshes.new('windshield_crack'); bm.to_mesh(me); bm.free()
+    mt = bpy.data.materials.new('crack'); mt.use_nodes = True; b = mt.node_tree.nodes['Principled BSDF']
+    b.inputs['Base Color'].default_value = (0.62, 0.66, 0.72, 1); b.inputs['Metallic'].default_value = 0.0; b.inputs['Roughness'].default_value = 0.3
+    me.materials.append(mt)
+    ob = bpy.data.objects.new('windshield_crack', me); bpy.context.collection.objects.link(ob)
+    for p in me.polygons: p.use_smooth = False
+    return ob
+
+def damage_pipeline(m, objs, cfg):
+    groups = {}
+    for ob in objs:
+        mat = ob.name
+        pol = {}
+        for p in ob.data.polygons: pol.setdefault(classify(cfg, mat, p.center, p.normal), []).append(p.index)
+        for part, idxs in pol.items():
+            keep = set(idxs)
+            cp = ob.copy(); cp.data = ob.data.copy(); bpy.context.collection.objects.link(cp)
+            bm = bmesh.new(); bm.from_mesh(cp.data); bm.faces.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in keep], context='FACES')
+            bm.to_mesh(cp.data); bm.free(); cp.name = part + '__' + mat
+            groups.setdefault(part, []).append(cp)
+    for ob in objs: bpy.data.objects.remove(ob, do_unlink=True)
+    out = []; wverts = []
+    for part in PARTS:
+        lst = groups.get(part)
+        if not lst: print('  [aviso] pieza vacía:', part); continue
+        bpy.ops.object.select_all(action='DESELECT')
+        for o in lst: o.select_set(True)
+        bpy.context.view_layer.objects.active = lst[0]
+        if len(lst) > 1: bpy.ops.object.join()
+        ob = bpy.context.view_layer.objects.active; ob.name = part; ob.data.name = part
+        # subdivisión de aristas largas -> abolladuras con pliegues creíbles
+        bm = bmesh.new(); bm.from_mesh(ob.data)
+        for _ in range(2):
+            ed = [e for e in bm.edges if e.calc_length() > 0.26]
+            if ed: bmesh.ops.subdivide_edges(bm, edges=ed, cuts=1, use_grid_fill=True)
+        bm.to_mesh(ob.data); bm.free(); ob.data.update()
+        if part == 'windshield': wverts = [v.co.copy() for v in ob.data.vertices]
+        out.append(ob)
+    if wverts: out.append(crack_mesh(cfg, wverts))
+    tris = 0
+    for ob in out:
+        bpy.context.view_layer.objects.active = ob
+        ob.shape_key_add(name='Basis', from_mix=False)
+        for key in DMG_KEYS:
+            sk = ob.shape_key_add(name=key, from_mix=False)
+            for i, v in enumerate(ob.data.vertices): sk.data[i].co = v.co + dent(cfg, key, v.co)
+        tris += sum(len(p.vertices) - 2 for p in ob.data.polygons)
+    print(f'  [{m.name}] piezas={[o.name for o in out]} tris(daño)={tris}')
+    if cfg.get('mask'): make_damage_mask(cfg['mask'])
+    return out
+
+def make_damage_mask(path, N=512):
+    """Máscara tileable: R = rayones profundos (metal desnudo), G = hollín/suciedad, B = grunge de abolladuras."""
+    import numpy as np
+    rng = np.random.default_rng(3); R = np.zeros((N, N), np.float32)
+    for _ in range(170):
+        x, y = rng.uniform(0, N, 2); a = rng.uniform(0, math.pi); L = rng.uniform(25, 150); w = rng.uniform(0.7, 1.6)
+        t = np.linspace(0, L, int(L * 2))
+        xs = (x + np.cos(a) * t + np.sin(t * .15) * 2).astype(int) % N; ys = (y + np.sin(a) * t).astype(int) % N
+        for dx in (0, 1):
+            R[(ys + dx) % N, xs] = np.maximum(R[(ys + dx) % N, xs], rng.uniform(.6, 1))
+    def noise(sc):
+        g = rng.random((sc, sc)).astype(np.float32); big = np.kron(g, np.ones((N // sc, N // sc), np.float32))
+        k = np.ones(9) / 9
+        for _ in range(2):
+            big = np.apply_along_axis(lambda r: np.convolve(np.r_[r[-4:], r, r[:4]], k, 'valid'), 1, big)
+            big = np.apply_along_axis(lambda r: np.convolve(np.r_[r[-4:], r, r[:4]], k, 'valid'), 0, big)
+        return big
+    G = np.clip((noise(8) * .6 + noise(32) * .4 - .35) * 2.2, 0, 1); B = np.clip(noise(16) * 1.4 - .2, 0, 1)
+    img = bpy.data.images.new('damage_mask', N, N, alpha=False)
+    px = np.dstack([R, G, B, np.ones_like(R)]).astype(np.float32)
+    img.pixels = px.ravel().tolist(); img.filepath_raw = path; img.file_format = 'PNG'; img.colorspace_settings.name = 'Non-Color'; img.save()
+    bpy.data.images.remove(img)
 
 def render_preview(name, cam_loc, target, size=(900, 560)):
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 24; sc.cycles.device = 'CPU'; sc.cycles.use_denoising = False
@@ -246,7 +406,7 @@ def hovercar():
         dots(m, 'emit_amber', (s * 1.5, -1.0, 0.26), (s * 1.5, 1.0, 0.26), 14, 0.028)
         dots(m, 'emit_amber', (s * 1.5, -0.95, 0.205), (s * 1.5, 0.95, 0.205), 13, 0.022)
         box(m, 'emit_cyan', (s * 1.34, -0.05, 0.115), (0.12, 2.0, 0.015))
-    finalize(m, ((-5.5, -7, 3), (0, 0, 0.55)))
+    finalize(m, ((-5.5, -7, 3), (0, 0, 0.55)), damage=dict(yf=2.21, yr=-2.12, stab_x=1.1, thr_y=-1.95, thr_c=(0.52, 0.40), sp_y=-1.6, sp_z=0.75, hood_y0=0.45, hood_z=0.9, mask=os.path.join(OUT, '..', 'textures', 'damage_mask.png')))
 
 def vehicle(name, color, B, cuts, G, windows, roof, L, tail_w, head_w, tail_z, head_z, tail_y, head_y, extra=None):
     m = Model(name); mats_common(m)
@@ -405,9 +565,17 @@ def hover_taxi():
     B = [(-2.4, .70, .28, .74), (-2.15, .88, .24, .82), (-1.2, .94, .22, .86), (0.6, .93, .22, .80), (1.7, .88, .23, .64), (2.4, .62, .28, .46)]
     G = [(-1.35, .64, .80, .92), (-0.8, .70, .78, 1.20), (0.2, .70, .76, 1.22), (0.95, .72, .70, .94), (1.5, .78, .64, .76)]
     roof = [(-0.75, .52, 1.17, 1.22), (0.2, .52, 1.19, 1.24), (0.55, .52, 1.1, 1.14)]
-    def extra(m): taxi_roof(m, [(-0.75, .52, 1.20, 1.25), (0.2, .52, 1.22, 1.27), (0.55, .52, 1.13, 1.17)])
+    def extra(m):
+        taxi_roof(m, [(-0.75, .52, 1.20, 1.25), (0.2, .52, 1.22, 1.27), (0.55, .52, 1.13, 1.17)])
+        box(m, 'taxi_yellow', (0, -2.3, 1.12), (2.0, 0.5, 0.06))                              # alerón trasero
+        for s in (-1, 1):
+            box(m, 'taxi_yellow', (s * .72, -2.28, .95), (.07, .12, .32))                      # soportes del alerón
+            box(m, 'taxi_yellow', (s * 1.03, 0.0, 0.22), (0.1, 3.3, 0.14))                     # estabilizador / pollera lateral
+            box(m, 'black_matte', (s * 1.1, 0.0, 0.22), (0.03, 3.0, 0.08))
+            dots(m, 'emit_amber', (s * 1.085, -1.3, 0.3), (s * 1.085, 1.3, 0.3), 9, 0.024)
+            turbine(m, s * 0.5, 0.5, -2.62)                                                   # turbinas traseras
     m = vehicle('hover_taxi', 0x0c0c0f, B, [-1.2, 0.55, 1.5], G, [(-1.1, -0.35), (-0.25, 0.4), (0.62, 1.2)], roof, 4.8, 1.15, 1.15, 0.73, 0.4, -2.43, 2.42, extra)
-    finalize(m, ((-5, -7, 3), (0, 0, 0.7)))
+    finalize(m, ((-5, -7, 3), (0, 0, 0.7)), damage=dict(yf=2.42, yr=-2.43, stab_x=1.0, thr_y=-2.0, thr_c=(0.5, 0.5), sp_y=-1.9, sp_z=0.95, hood_y0=0.6, hood_z=0.9))
 
 def colectivo():
     m = Model('colectivo_futurista'); mats_common(m)
@@ -579,4 +747,6 @@ def nitro_flame():
         cyl(m, 'flame_diamond', (0, y - 0.22, 0), r, 0.0, 0.22, axis='Y', seg=8)
     finalize(m, ((3, -1.6, 1.5), (0, -1.5, 0)), ground=False)
 
-for f in (nitro_flame, hovercar, sedan, van, street_lamp, sign_bracket, building_a, building_b, building_c, obelisco, hover_taxi, colectivo, boca_subte, parada_metrobus, building_d, tower_glass, tower_top, tree, traffic_light, kiosco, banco, vereda_modulo): f()
+ONLY = os.environ.get('ONLY')
+for f in (nitro_flame, hovercar, sedan, van, street_lamp, sign_bracket, building_a, building_b, building_c, obelisco, hover_taxi, colectivo, boca_subte, parada_metrobus, building_d, tower_glass, tower_top, tree, traffic_light, kiosco, banco, vereda_modulo):
+    if not ONLY or f.__name__ in ONLY.split(','): f()

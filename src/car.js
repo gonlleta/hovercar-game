@@ -96,6 +96,7 @@ export class Car {
     this.mesh.add(m);
     this.tailLight.position.set(0, 0.7, 2.4);
     this.glb = true;
+    this.onModel?.(this);   // el sistema de daño re-enlaza las piezas del nuevo modelo
   }
   // Llamas de nitro modeladas en Blender (nitro_flame.glb): una por turbina, aditivas y con degradado
   // brillante en la boquilla -> transparente en la punta. Escala/parpadeo según turboK.
@@ -140,7 +141,8 @@ export class Car {
   }
   get forward() { return [-Math.sin(this.theta), -Math.cos(this.theta)]; }
   // choque con un vehículo/obstáculo: empuja y quita velocidad según el ángulo de impacto
-  bump(nx, nz, force = 1) {
+  bump(nx, nz, force = 1, extra = 0) {
+    const [ffx, ffz] = this.forward; this.onImpact?.(nx, nz, Math.max(0, -this.v * (ffx * nx + ffz * nz)), extra);   // daño: velocidad hacia la superficie
     const [fx, fz] = this.forward, along = Math.abs(fx * nx + fz * nz);
     this.v *= 1 - Math.min(0.75, 0.5 * along * force);
     this.bumped = Math.max(this.bumped, Math.min(1, Math.abs(this.v) / 15 + 0.2));
@@ -188,8 +190,8 @@ export class Car {
     const thr = throttleOn ? 1 : 0;
     this.updateFlame();
     if (this.glb) {
-      if (ud.amber) ud.amber.emissiveIntensity = ud.base.amber * (1 + thr * 0.8 + this.turboK * 1.1 + Math.sin(this.t * 25) * 0.05);
-      if (ud.tail) ud.tail.emissiveIntensity = ud.base.tail * (braking ? 1.8 : 1);
+      if (ud.amber) ud.amber.emissiveIntensity = ud.base.amber * (1 + thr * 0.8 + this.turboK * 1.1 + Math.sin(this.t * 25) * 0.05) * (this.lk?.amber ?? 1);
+      if (ud.tail) ud.tail.emissiveIntensity = ud.base.tail * (braking ? 1.8 : 1) * (this.lk?.tail ?? 1);
       return;
     }
     ud.glowM.color.setScalar(1 + thr * 0.8 + Math.sin(this.t * 25) * 0.05);

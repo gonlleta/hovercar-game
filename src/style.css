@@ -68,3 +68,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#05060f;font-family:In
 #pause label{display:flex;align-items:center;gap:12px;margin:12px 0;font-size:14px;letter-spacing:1px}#pause label input{flex:1;accent-color:#30e8ff}#pause label b{width:44px;text-align:right;font-weight:400;opacity:.7}
 body.st-menu #hud,body.st-menu #nitro,body.st-menu #zone,body.st-menu #dest,body.st-menu #hint,body.st-menu #help,body.st-menu #score,body.st-menu #radio,body.st-menu #mission,body.st-menu #guide,
 body.st-garage #hud,body.st-garage #nitro,body.st-garage #zone,body.st-garage #dest,body.st-garage #hint,body.st-garage #help,body.st-garage #score,body.st-garage #radio,body.st-garage #mission,body.st-garage #guide{display:none!important}
+
+#integrity{position:fixed;left:28px;bottom:110px;width:62px;color:#fff;text-align:center;font-size:13px;letter-spacing:1px;text-shadow:0 0 8px #000;pointer-events:none}
+#integrity svg{width:56px;height:92px;display:block;margin:0 auto;filter:drop-shadow(0 0 6px rgba(0,0,0,.7))}
+#integrity path{fill:#35f08a;stroke:rgba(0,0,0,.55);stroke-width:1.2;transition:fill .25s}
+#integrity.bad b{color:#ff5a64;animation:integ .6s infinite alternate}
+@keyframes integ{to{opacity:.45}}
+#impact{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,rgba(255,190,110,0) 45%,rgba(255,120,60,var(--k,.3)) 100%)}
+#impact.hit{animation:impactf .45s ease-out}
+@keyframes impactf{0%{opacity:1}100%{opacity:0}}
+body.st-menu #integrity,body.st-garage #integrity,body.st-menu #impact,body.st-garage #impact{display:none!important}

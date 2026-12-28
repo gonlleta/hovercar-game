@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // Partículas CPU dibujadas como Points con tamaño en metros (atenuado por distancia): chispas, spray de agua y estela del nitro.
-class Particles {
+export class Particles {
   constructor(scene, max, blending, depthTest = true) {
     this.max = max; this.n = 0; this.head = 0;
     this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 4); this.size = new Float32Array(max);
