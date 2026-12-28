@@ -6,7 +6,7 @@ const S = Math.min((W - 40) / (2 * EX), (H - 40) / (2 * EZ));
 const px = x => W / 2 + x * S, py = z => H / 2 + z * S;
 
 export class MapUI {
-  constructor({ onTeleport, onDestination }) {
+  constructor({ onTeleport, onDestination, missions = [], onMission }) {
     this.el = document.getElementById('map'); this.cv = document.getElementById('mapcv'); this.list = document.getElementById('maplist');
     this.cv.width = W; this.cv.height = H; this.ctx = this.cv.getContext('2d');
     this.open = false; this.sel = POIS[0].id; this.dest = null;
@@ -21,16 +21,24 @@ export class MapUI {
       });
       this.list.appendChild(li);
     }
+    this.missions = missions;
+    const hd = document.createElement('div'); hd.className = 'mhead'; hd.textContent = 'MISIONES'; this.list.appendChild(hd);
+    for (const m of missions) {
+      const li = document.createElement('div'); li.className = 'poi mis'; li.dataset.id = m.id;
+      li.innerHTML = `<b>${m.name}</b><div class="md">${m.desc}</div><div><button data-a="mis">Iniciar misión</button></div>`;
+      li.addEventListener('click', e => { if (e.target.dataset?.a === 'mis') onMission(m.id); });
+      this.list.appendChild(li);
+    }
     this.cv.addEventListener('click', e => { // seleccionar POI tocando su marcador
       const r = this.cv.getBoundingClientRect(), k = W / r.width, mx = (e.clientX - r.left) * k, my = (e.clientY - r.top) * k;
       for (const p of POIS) if (Math.hypot(px(p.bx) - mx, py(p.bz) - my) < 18) this.select(p.id);
     });
     this.select(this.sel);
   }
-  select(id) { this.sel = id; for (const li of this.list.children) li.classList.toggle('sel', li.dataset.id === id); }
+  select(id) { this.sel = id; for (const li of this.list.children) if (!li.classList.contains('mis') && !li.classList.contains('mhead')) li.classList.toggle('sel', li.dataset.id === id); }
   toggle(force) { this.open = force ?? !this.open; this.el.classList.toggle('on', this.open); return this.open; }
 
-  draw(car, traffic, t, dest) {
+  draw(car, traffic, t, dest, obj) {
     if (!this.open) return;
     const c = this.ctx;
     c.clearRect(0, 0, W, H);
@@ -69,6 +77,16 @@ export class MapUI {
       const x = px(dest.x), y = py(dest.z), p = 0.5 + 0.5 * Math.sin(t * 4);
       c.strokeStyle = '#7dff6a'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 8 + 6 * p, 0, 7); c.stroke();
       c.beginPath(); c.moveTo(x - 10, y); c.lineTo(x + 10, y); c.moveTo(x, y - 10); c.lineTo(x, y + 10); c.stroke();
+    }
+    // misiones: arcos de inicio (rombos) y checkpoints de la misión activa
+    for (const m of this.missions) {
+      const x = px(m.arch.x), y = py(m.arch.z), col = `rgb(${m.color.map(v => v * 255 | 0)})`;
+      c.fillStyle = col; c.shadowColor = col; c.shadowBlur = 8; c.beginPath(); c.moveTo(x, y - 8); c.lineTo(x + 6, y); c.lineTo(x, y + 8); c.lineTo(x - 6, y); c.closePath(); c.fill(); c.shadowBlur = 0;
+    }
+    const a = obj?.active;
+    if (a) {
+      c.strokeStyle = '#ffd34a'; c.lineWidth = 1.5; c.beginPath(); a.m.cps.forEach((p, i) => { i ? c.lineTo(px(p.x), py(p.z)) : c.moveTo(px(p.x), py(p.z)); }); c.stroke();
+      a.m.cps.forEach((p, i) => { c.fillStyle = i < a.i ? '#506070' : i === a.i ? '#7dff6a' : '#ffd34a'; c.beginPath(); c.arc(px(p.x), py(p.z), i === a.i ? 5 : 3, 0, 7); c.fill(); });
     }
     // tráfico cercano (puntos sutiles)
     c.fillStyle = 'rgba(255,190,90,0.7)';

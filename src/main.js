@@ -15,6 +15,7 @@ import { collide, zoneName, POIS } from './map.js';
 import { MapUI } from './mapui.js';
 import { GameAudio } from './audio.js';
 import { Effects } from './effects.js';
+import { Objectives, MISSIONS } from './objectives.js';
 
 const { renderer, scene, camera, updateCamera, cycleCamera, resize } = createScene();
 renderer.info.autoReset = false;
@@ -31,12 +32,18 @@ const lights = new NightLights(scene), atmosphere = new Atmosphere(scene);
 const post = createPost(renderer, scene, camera);
 const audio = new GameAudio(), hud = new Hud();
 audio.onStation = n => hud.toast(n);
+const obj = new Objectives(scene, {
+  toast: (t, i) => hud.toast(t, i),
+  onStart: () => { world.clearBeacon(); dest = null; hud.setDest(''); car.v = 0; },
+  onTeleport: s => car.setPose(s.x, s.z, s.h),
+});
 const mapui = new MapUI({
+  missions: MISSIONS, onMission: id => { obj.start(id); mapui.toggle(false); input.locked = false; },
   onTeleport: p => { car.setPose(p.pose.x, p.pose.z, p.pose.h); mapui.toggle(false); input.locked = false; },
   onDestination: p => { world.setBeacon(p.bx, p.bz); dest = { ...p }; mapui.toggle(false); input.locked = false; },
 });
 const setMap = open => { input.locked = mapui.toggle(open); };
-const input = new Input({ onRadio: () => audio.nextStation(), onCamera: () => hud.toast(cycleCamera(), '◉'), onMap: () => setMap(), onEsc: () => mapui.open && setMap(false) });
+const input = new Input({ onRadio: () => audio.nextStation(), onCamera: () => hud.toast(cycleCamera(), '◉'), onMap: () => setMap(), onEsc: () => { if (mapui.open) setMap(false); else if (obj.busy) obj.closeResult(); else obj.abandon(); }, onEnter: () => obj.busy && obj.restart() });
 let dest = null;
 
 // Calidad Alta / Media: ajusta pixel ratio, resolución del reflejo y bloom (se recuerda en localStorage; ?q=media la fuerza)
@@ -61,12 +68,17 @@ addEventListener('resize', () => { resize(); post.resize(); reflection.setSize()
 let now0 = 0, shake = 0, frames = 0, lastLog = performance.now();
 const dbg = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { style: 'position:fixed;top:8px;left:8px;margin:0;color:#8f8;font:12px monospace' }) : null;
 if (dbg) document.body.appendChild(dbg);
+if (dbg) addEventListener('keydown', e => { // atajos de prueba (?debug): K = saltar al próximo checkpoint, N = simular casi choque
+  if (e.key === 'k' && obj.active) { const a = obj.active, p = a.m.cps[a.i]; car.setPose(p.x, p.z, car.theta); }
+  if (e.key === 'n') obj.nearMiss(car, 200);
+});
 const stats = { reflCalls: 0, fps: 0, sceneCalls: 0, totalCalls: 0, triangles: 0 };
 const timer = new THREE.Timer();
 function frame() {
   timer.update(); const dt = Math.min(timer.getDelta(), 0.05);
   car.update(dt, input, collide);
-  if (traffic.update(dt, car)) shake = 0.3;
+  const crash = traffic.update(dt, car); if (crash) shake = 0.3;
+  obj.update(dt, car, traffic, crash);
   if (car.bumped > 0.6) shake = Math.max(shake, 0.15);
   const speed = Math.abs(car.v) * 3.6;
   world.stream(car.x, car.z);
@@ -76,10 +88,6 @@ function frame() {
   const yaw = updateCamera(car, Math.min(1, Math.abs(car.v) / 42), dt, collide);
   fx.setScale(renderer, camera); fx.update(dt, car);
   hud.setNitro(car.nitro, car.turbo, car.nitroLock);
-  for (const c of traffic.cars) { // casi choque (rozar un auto a alta velocidad) recarga nitro
-    const dd = Math.hypot(c.x - car.x, c.z - car.z);
-    if (dd < 4.6 && dd > 3.1 && Math.abs(car.v) > 14 && !(c.nm > now0)) { c.nm = now0 + 1.5; car.nitro = Math.min(1, car.nitro + 0.12); }
-  }
   atmosphere.update(performance.now() / 1000, camera, speed, yaw);
   shake = Math.max(0, shake - dt);
   if (shake) camera.position.add(new THREE.Vector3((Math.random() - .5) * shake, (Math.random() - .5) * shake, 0));
@@ -89,7 +97,7 @@ function frame() {
     if (dd < 12) { world.clearBeacon(); dest = null; hud.setDest(''); } else hud.setDest(`DESTINO · ${dest.name.toUpperCase()} · ${Math.round(dd)} m`);
   }
   post.grade.uniforms.uTime.value = now0 = performance.now() / 1000;
-  mapui.draw(car, traffic, now0, dest);
+  mapui.draw(car, traffic, now0, dest, obj);
 
   frames++;
   const now = performance.now(), perf = now - lastLog > 3000;
